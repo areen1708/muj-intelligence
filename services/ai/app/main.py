@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import base64
 import hmac
+import json
 import os
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Response, UploadFile
 from pydantic import BaseModel
 
-from . import answers, export, extract as ex, mapping, questions as qs, semantics, syllabus
+from . import answers, classify as cl, export, extract as ex, mapping, questions as qs, semantics, syllabus
 from .embed import ModelMissing, embed
 
 TOKEN = os.environ.get("AI_SERVICE_TOKEN", "")
@@ -51,6 +52,11 @@ def extract(file: Annotated[UploadFile, File()], ext: Annotated[str, Form()]):
     out = ex.extract(data, ext, pdf)
     out["pdfBase64"] = None if ext == "pdf" else base64.b64encode(pdf).decode()
     return out
+
+
+@app.post("/classify", dependencies=Auth)
+def classify(file: Annotated[UploadFile, File()], ext: Annotated[str, Form()], path: Annotated[str, Form()], subjects: Annotated[str, Form()]):
+    return cl.classify(file.file.read(), ext, path, json.loads(subjects))
 
 
 class Pages(BaseModel):

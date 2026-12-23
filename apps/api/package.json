@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "seed": "tsx src/scripts/seed.ts",
     "demo": "tsx src/scripts/demo.ts",
+    "import": "tsx src/scripts/import.ts",
     "test": "vitest run"
   },
   "dependencies": {

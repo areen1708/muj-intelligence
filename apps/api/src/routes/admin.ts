@@ -5,9 +5,10 @@ import { ai } from "../lib/ai.ts";
 import { audit, bumpAnalytics, db } from "../lib/db.ts";
 import { bad, HttpError, notFound } from "../lib/errors.ts";
 import { page, paged, route, skip } from "../lib/router.ts";
-import { cfg } from "../config.ts";
+import { cfg, importDir } from "../config.ts";
 import { weightsFor } from "../services/analytics.ts";
-import { driveConnector, manifestConnector, startImport, zipConnector } from "../services/importer.ts";
+import { driveConnector, folderConnector, folderWatch, manifestConnector, scanFolder, setFolderWatch, startImport, zipConnector } from "../services/importer.ts";
+import { removeDemo } from "../services/demo.ts";
 import { enqueue } from "../services/jobs.ts";
 import { monthSpend, provider } from "../services/llm.ts";
 import { removeResource } from "../services/uploads.ts";
@@ -109,7 +110,13 @@ route("post", "/imports/drive", { tag: T, summary: "Import a shared Google Drive
   const c = driveConnector(folder), { run, done } = await startImport(user, c, { visibility, defaults, universityId: await uni() }); done.catch((e) => console.error("[import]", e));
   if (everyHours) { const s = ((await db.setting.findUnique({ where: { key: "driveSync" } }))?.value as any[]) ?? [], v = [...s.filter((x) => x.folder !== folder), { folder, everyHours, visibility, ...defaults, userId: user.id, lastRun: new Date().toISOString() }]; await db.setting.upsert({ where: { key: "driveSync" }, create: { key: "driveSync", value: v }, update: { value: v } }); } return run;
 });
-route("get", "/imports", { tag: T, summary: "Import history", role: A }, async () => { const r = await db.importRun.findMany({ orderBy: { startedAt: "desc" }, take: 30, include: { logs: { select: { outcome: true } } } }); return { schedules: (await db.setting.findUnique({ where: { key: "driveSync" } }))?.value ?? [], runs: r.map(({ logs, ...x }) => ({ ...x, counts: logs.reduce<Record<string, number>>((m, l) => ({ ...m, [l.outcome]: (m[l.outcome] ?? 0) + 1 }), {}) })) }; });
+route("post", "/imports/folder", { tag: T, summary: "Import the server's import folder now, and optionally keep watching it", role: A, body: z.object({ authorised: z.literal(true, { error: "Confirm that you may use and share these files" }), watch: z.boolean().default(false) }) }, async ({ user, body }) => {
+  const { run, done } = await startImport(user, folderConnector(importDir), { visibility: "PUBLIC", universityId: await uni() }); done.catch((e) => console.error("[import]", e));
+  await setFolderWatch(body.watch ? { userId: user.id, signature: "", lastRun: new Date().toISOString() } : null); return run;
+});
+route("delete", "/imports/folder", { tag: T, summary: "Stop watching the import folder", role: A }, async () => { await setFolderWatch(null); return { ok: true }; });
+route("delete", "/admin/demo", { tag: T, summary: "Remove the synthetic demo documents and everything made from them", role: A }, async ({ user }) => removeDemo(user.id));
+route("get", "/imports", { tag: T, summary: "Import history", role: A }, async () => { const r = await db.importRun.findMany({ orderBy: { startedAt: "desc" }, take: 30, include: { logs: { select: { outcome: true } } } }); const files = await scanFolder(importDir).catch(() => null); return { folder: { path: importDir, files: files?.length ?? null, watching: !!(await folderWatch()) }, demo: await db.resource.count({ where: { isDemo: true } }), schedules: (await db.setting.findUnique({ where: { key: "driveSync" } }))?.value ?? [], runs: r.map(({ logs, ...x }) => ({ ...x, counts: logs.reduce<Record<string, number>>((m, l) => ({ ...m, [l.outcome]: (m[l.outcome] ?? 0) + 1 }), {}) })) }; });
 route("get", "/imports/:id", { tag: T, summary: "One import with its log", role: A }, async ({ p }) => { const r = await db.importRun.findUnique({ where: { id: p.id }, include: { logs: { orderBy: { createdAt: "asc" } } } }); if (!r) throw notFound("Import"); return r; });
 // catalogue: Semester 4 only
 route("post", "/admin/subjects", { tag: T, summary: "Add an elective or other Semester 4 subject (unconfirmed until checked)", role: A, body: z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z]{2,4}\d{4}$/, "Use a code such as CSC2201"), name: z.string().trim().min(3).max(120), credits: z.number().int().min(0).max(12).nullable().default(null), ltp: z.string().regex(/^\d-\d-\d$/).nullable().default(null), kind: z.enum(["THEORY", "LAB", "PROJECT"]).default("THEORY"), sourceUrl: z.url().nullable().default(null) }) }, async ({ user, body }) => {

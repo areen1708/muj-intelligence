@@ -1,5 +1,5 @@
 name: CI
-on: { push: { branches: [main] }, pull_request: {} }
+on: { push: { branches: [main, "claude/**"] }, pull_request: {} }
 permissions: { contents: read }
 jobs:
   test:
@@ -38,6 +38,33 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with: { name: test-results, path: test-results }
+  mac:
+    # The same Apple Silicon architecture as an M2 MacBook, installed the way a person would.
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: uname -m && bash infrastructure/scripts/mac.sh --no-start
+      - name: Start, then import documents with meaningless names
+        run: |
+          (NO_OPEN=1 bash infrastructure/scripts/start.sh > app.log 2>&1 &)
+          for i in $(seq 90); do curl -fs localhost:5173/api/health | grep -q '"ok":true' && break; sleep 1; done
+          curl -fs localhost:5173/api/health || { cat app.log; exit 1; }
+          F=tests/fixtures/generated; mkdir -p import/misc
+          cp $F/CSC2201_Course_Handout.pdf import/misc/a.pdf; cp $F/CSC2201_ETE_2023-24.pdf import/misc/b.pdf; cp $F/CSC2201_MAKEUP_2022-23_scanned.pdf import/misc/c.pdf
+          cp $F/CSC2201_Lecture_07_Memory_Management.pptx import/misc/d.pptx; cp $F/CSC2201_Assignment_2.docx import/misc/e.docx
+          export PATH="$(brew --prefix)/opt/node@22/bin:$PATH"
+          npm run -s import -- --dry-run
+          npm run -s import | tee import.log
+          grep -q "5 imported" import.log && grep -q "Operating Systems: 5 documents, 20 questions" import.log
+      - name: Tests on Apple Silicon
+        run: |
+          export PATH="$(brew --prefix)/opt/node@22/bin:$(brew --prefix)/opt/postgresql@17/bin:$PATH"
+          npm run test:ai && npm run test:web && npm run test:api
+          npx playwright install chromium && npm run build -w @muj/web && npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: mac-results, path: "test-results\napp.log" }
   images:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

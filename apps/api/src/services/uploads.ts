@@ -43,6 +43,8 @@ export interface UploadMeta {
   subjectId: string; category: ResourceCategory; title?: string; examType?: ExamType | null; academicYear?: string | null; facultyName?: string | null; curriculumVersionId?: string | null;
   visibility?: Visibility; isDemo?: boolean; source?: { connector: string; url?: string; externalId?: string; attribution?: string }; replaceResourceId?: string;
 }
+/** Synthetic demo papers must never share statistics with real ones. */
+export async function assertNoDemo() { if (await db.resource.count({ where: { isDemo: true } })) throw new HttpError(409, "DEMO_DATA", "Remove the demo data first (Admin, Import). Demo and real papers must not be mixed."); }
 export type UploadResult = { outcome: "IMPORTED" | "UPDATED" | "DUPLICATE" | "UNCHANGED"; resourceId: string; versionId?: string; message: string };
 
 export async function ingest(user: AuthUser, filename: string, data: Buffer, meta: UploadMeta): Promise<UploadResult> {
@@ -56,6 +58,9 @@ export async function ingest(user: AuthUser, filename: string, data: Buffer, met
   let visibility: Visibility = meta.visibility ?? "PRIVATE";
   if (visibility === "PUBLIC" && !atLeast(user, "REVIEWER")) visibility = "PENDING";
   if (visibility === "PENDING" && !atLeast(user, "CONTRIBUTOR")) throw forbidden("Upload the file privately first, then submit it for review");
+
+  if (visibility !== "PRIVATE" && !meta.isDemo) await assertNoDemo();
+  if (meta.isDemo && (await db.resource.count({ where: { isDemo: false, visibility: { not: "PRIVATE" } } }))) throw new HttpError(409, "REAL_DATA", "Real documents are already loaded, so demo data was not added");
 
   const contentHash = createHash("sha256").update(data).digest("hex");
   // Compare only with files this user may know about, so an upload cannot reveal somebody else's private file.

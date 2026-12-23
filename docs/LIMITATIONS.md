@@ -9,8 +9,10 @@
 - MUJ exam dates are not imported.
 
 ## Sources
-- **There is no MUJStella connector.** Its terms forbid scraping and unauthorised access. Upload files by hand, or ask its team for permission and an export.
+- **There is no MUJStella connector**, because its terms forbid scraping. See [SOURCES.md](SOURCES.md) for what is allowed.
 - The Google Drive import uses the official API and is tested against a stub. It has not been run against real Drive, because no key was available.
+
+- Classification by content is tested on synthetic documents and hand-written page headers only. Check the import log for your first real batch, or use `--dry-run`.
 
 ## Matching
 - Matching prefers missing a link over inventing one: on the held-out synthetic pairs, precision was 1.00 and recall 0.70. Some reworded questions will not be grouped. Reviewers can join them under Admin, Patterns.
@@ -24,7 +26,7 @@
 
 ## Operation
 - CI builds both Docker images, but the whole application has not yet been started with `docker compose up`. The compose file passes `docker compose config`.
-- `npm run setup` was tested on a clean copy on Linux, not on a real Mac.
+- The Mac installer runs in CI on an Apple Silicon machine (macOS 15). It has not been tried on your own MacBook.
 - No email service: no address verification and no "forgot password".
 - Virus scanning runs only if `CLAMSCAN_PATH` is set.
 - PyMuPDF is licensed under **AGPL-3.0**. Offering this to others over a network means publishing your source or buying a commercial licence.

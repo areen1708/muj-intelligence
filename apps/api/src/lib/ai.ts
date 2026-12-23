@@ -15,6 +15,8 @@ export interface PQuestion {
 }
 export interface PTopic { name: string; key: string; aliases: { alias: string; origin: string }[]; lectures: number[]; children: PTopic[] }
 export interface BankTopic { id: string; name: string; aliases: string[]; module?: string; parentId: string | null; prerequisites: string[] }
+export interface ClassifySubject { id: string; code: string; name: string; kind: string; previousCodes: string[]; topics: { id: string; name: string; aliases: string[] }[] }
+export interface Classified { subjectId: string | null; subjectEvidence: string; conflict: string | null; foreignCode: string | null; category: string | null; categoryEvidence: string; examType: string | null; academicYear: string | null; ocr: boolean }
 export interface BankQuestion { id: string; text: string; context?: string | null; topicIds?: string[]; primaryTopicId?: string | null }
 
 async function send(path: string, init: RequestInit, ms = 300_000) {
@@ -41,6 +43,10 @@ export const ai = {
     const f = new FormData();
     f.set("ext", ext); f.set("file", new Blob([new Uint8Array(file)]), `file.${ext}`);
     return (await send("/extract", { method: "POST", body: f })).json() as Promise<{ pageCount: number; pages: PPage[]; ocrUsed: boolean; confidence: number; pdfBase64: string | null }>;
+  },
+  async classify(file: Buffer, ext: string, path: string, subjects: ClassifySubject[]) {
+    const f = new FormData(); f.set("ext", ext); f.set("path", path); f.set("subjects", JSON.stringify(subjects)); f.set("file", new Blob([new Uint8Array(file)]), `file.${ext}`);
+    return (await send("/classify", { method: "POST", body: f })).json() as Promise<Classified>;
   },
   parseQuestions: (pages: PPage[], source: string) =>
     post<{ meta: Record<string, any>; questions: PQuestion[]; choiceRules: Record<string, { pick: number; evidence: string }>; sections: any[]; warnings: string[] }>("/parse-questions", { pages, source }),

@@ -5,6 +5,7 @@
 .git
 .env
 storage
+import
 backups
 test-results
 playwright-report

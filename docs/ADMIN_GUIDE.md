@@ -11,9 +11,14 @@ Roles: **Student**, **Contributor** (may add solutions for review), **Reviewer**
 Share only material you are allowed to share. Files that students can find online are not automatically free to redistribute.
 
 ## Importing many files
+- **Folder on this computer** (easiest): put files, folders and Google Drive ZIP downloads into the import folder shown under Admin, Import. With "Keep watching", new and changed files are imported within about a minute. Deleting a file there does not delete it from the app.
 - **ZIP**: course code, type and year are read from names, for example `CSC2201/PYQ/ETE_2024-25.pdf`.
 - **CSV or JSON manifest**: columns `filename,url,authorised` and optionally `courseCode,category,examType,academicYear,title,faculty`. A row downloads only if `authorised` is `yes` **and** its host is allowed under Scoring. Rows without `yes` are recorded in the import log as links and nothing is downloaded.
 - **Google Drive**: set `GOOGLE_DRIVE_API_KEY`, then paste a link-shared folder. It can check daily or weekly.
+
+Subject, type, exam and year come from file and folder names first and then from the document: printed course code, course name, exam heading, title, and syllabus topics. If the name and the document disagree, or nothing is clear, the file is **not** imported and the log says why. Renaming it or moving it into a folder such as `Operating Systems/PYQ` settles it.
+
+Demo data has to be removed before real documents are shared. The button is on the same page.
 
 Every file gets an entry in the import log: imported, updated, unchanged, link only or failed, with the reason. Running an import again skips files that have not changed.
 

@@ -1,24 +1,28 @@
 /** Source connectors. Each one lists items and fetches bytes; `runImport` handles retries, hashing, dedupe, logs and resume. */
 import { parse as parseCsv } from "csv-parse/sync";
+import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import { isIP } from "node:net";
 import path from "node:path";
 import yauzl from "yauzl";
 import type { ExamType, ResourceCategory } from "@muj/database";
 import type { AuthUser } from "../lib/auth.ts";
-import { cfg } from "../config.ts";
+import { cfg, importDir } from "../config.ts";
+import { ai, type Classified, type ClassifySubject } from "../lib/ai.ts";
 import { db } from "../lib/db.ts";
 import { HttpError } from "../lib/errors.ts";
-import { ingest, type UploadMeta } from "./uploads.ts";
+import { assertNoDemo, ingest, sniff, type UploadMeta } from "./uploads.ts";
 
-export interface ImportItem { externalId: string; name: string; url?: string; meta: Partial<UploadMeta> & { courseCode?: string }; referenceOnly?: boolean; fetch(): Promise<Buffer> }
+/** `path` includes the folders, which often name the subject. */
+export interface ImportItem { externalId: string; name: string; path?: string; url?: string; meta: Partial<UploadMeta> & { courseCode?: string }; referenceOnly?: boolean; fetch(): Promise<Buffer> }
 export interface Connector { name: string; list(): Promise<ImportItem[]> }
 
 // ───────────── metadata from file names ─────────────
 export function guessMeta(name: string): ImportItem["meta"] {
   const s = name.replace(/[_\-.]+/g, " ");
   const code = s.match(/\b(?!(?:ETE|MTE|PYQ|EXAM|TERM|YEAR|UNIT|MAY|JUNE|JULY)\s?\d)([A-Z]{3})\s?(\d{4})\b/i); // MUJ codes are three letters and four digits; ETE_2023 is an exam
-  const cat: [RegExp, ResourceCategory][] = [[/hand ?out|syllabus/i, "HANDOUT"], [/solution|scheme|answer key/i, "SOLUTION"], [/\b(mte|ete|mid ?term|end ?term|make ?up|pyq|question paper|summer)\b/i, "PYQ"], [/assign?ment/i, "ASSIGNMENT"], [/tutorial/i, "TUTORIAL"], [/\blab\b/i, "LAB_MANUAL"], [/formula/i, "FORMULA_SHEET"], [/lecture|\blec\b|slides|\bunit\b|\bmodule\b/i, /\.pptx?$/i.test(name) ? "LECTURE_PPT" : "LECTURE_PDF"], [/notes/i, "FACULTY_NOTES"]];
+  const cat: [RegExp, ResourceCategory][] = [[/hand ?out|syllabus/i, "HANDOUT"], [/solution|scheme|answer key/i, "SOLUTION"], [/\b(mte|ete|mid ?term|end ?term|make ?up|pyqs?|(?:question|previous year|past) papers?|previous years?|summer)\b/i, "PYQ"], [/assign?ment/i, "ASSIGNMENT"], [/tutorial/i, "TUTORIAL"], [/\blab\b/i, "LAB_MANUAL"], [/formula/i, "FORMULA_SHEET"], [/lecture|\blec\b|slides|\bppts?\b|\bunit\b|\bmodule\b/i, /\.pptx?$/i.test(name) ? "LECTURE_PPT" : "LECTURE_PDF"], [/notes/i, "FACULTY_NOTES"]];
   const ex: [RegExp, ExamType][] = [[/make ?up/i, "MAKEUP"], [/summer/i, "SUMMER"], [/\bmte\b|mid ?term/i, "MTE"], [/\bete\b|end ?term/i, "ETE"]];
   const y = name.match(/(20\d\d)\s*[-–_]\s*(?:20)?(\d\d)(?!\d)/);
   return { courseCode: code ? (code[1] + code[2]).toUpperCase() : undefined, category: cat.find(([r]) => r.test(s))?.[1] ?? (/\.pptx?$/i.test(name) ? "LECTURE_PPT" : undefined), examType: ex.find(([r]) => r.test(s))?.[1],
@@ -43,7 +47,7 @@ export function zipConnector(data: Buffer): Connector {
         const base = path.basename(e.fileName);
         if (!e.fileName.endsWith("/") && !symlink && !base.startsWith(".") && !e.fileName.startsWith("__MACOSX")) {
           const fromPath = guessMeta(path.dirname(e.fileName)), fromName = guessMeta(base);
-          items.push({ externalId: e.fileName, name: base, meta: { ...fromPath, ...Object.fromEntries(Object.entries(fromName).filter(([, v]) => v !== undefined)) },
+          items.push({ externalId: e.fileName, name: base, path: e.fileName, meta: { ...fromPath, ...Object.fromEntries(Object.entries(fromName).filter(([, v]) => v !== undefined)) },
             fetch: () => new Promise((ok, no) => zip.openReadStream(e, (er, st) => { if (er) return no(er); const c: Buffer[] = []; let s = 0; st.on("data", (d) => { s += d.length; if (s > cfg.MAX_UPLOAD_MB * 1048576) st.destroy(new HttpError(422, "TOO_LARGE", "File is too large")); else c.push(d); }).on("end", () => ok(Buffer.concat(c))).on("error", no); })) });
         }
         zip.readEntry();
@@ -52,6 +56,38 @@ export function zipConnector(data: Buffer): Connector {
       zip.readEntry();
     });
   }) };
+}
+
+// ───────────── local folder ─────────────
+const DOC = /\.(pdf|pptx?|docx?|png|jpe?g)$/i, LIMIT = 5000;
+export interface FolderFile { rel: string; abs: string; size: number; mtime: number }
+/** Documents and ZIP files below a folder. Links, hidden files, Office lock files and unfinished downloads are skipped. */
+export async function scanFolder(root: string): Promise<FolderFile[]> {
+  const out: FolderFile[] = [], queue = [""];
+  while (queue.length) {
+    const dir = queue.shift()!, entries = await readdir(path.join(root, dir), { withFileTypes: true }).catch((e) => { if (dir) return []; throw new HttpError(422, "NO_FOLDER", e.code === "EACCES" || e.code === "EPERM" ? `The app may not read ${root}` : `The folder ${root} does not exist`); });
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (e.name.startsWith(".") || e.name.startsWith("~$") || e.name === "__MACOSX") continue;
+      const rel = path.join(dir, e.name);
+      if (e.isDirectory()) queue.push(rel);
+      else if (e.isFile() && (DOC.test(e.name) || /\.zip$/i.test(e.name))) { const abs = path.join(root, rel), st = await lstat(abs); out.push({ rel: rel.split(path.sep).join("/"), abs, size: st.size, mtime: st.mtimeMs }); if (out.length > LIMIT) throw new HttpError(422, "TOO_MANY", `The folder holds more than ${LIMIT} files. Import subfolders instead.`); }
+    }
+  }
+  return out;
+}
+/** A folder on this computer. Google Drive downloads and Takeout exports arrive as ZIP files, so those are opened in place. */
+export function folderConnector(root: string): Connector {
+  return { name: "folder", async list() {
+    const items: ImportItem[] = [];
+    for (const f of await scanFolder(root)) {
+      const near = { ...guessMeta(path.dirname(f.rel)), ...Object.fromEntries(Object.entries(guessMeta(path.basename(f.rel))).filter(([, v]) => v !== undefined)) };
+      if (!/\.zip$/i.test(f.rel)) { items.push({ externalId: f.rel, name: path.basename(f.rel), path: f.rel, meta: near, fetch: async () => { if (f.size > cfg.MAX_UPLOAD_MB * 1048576) throw new HttpError(422, "TOO_LARGE", `The file is larger than ${cfg.MAX_UPLOAD_MB} MB`); return readFile(f.abs); } }); continue; }
+      if (f.size > ZIP.total) { items.push({ externalId: f.rel, name: path.basename(f.rel), path: f.rel, meta: {}, fetch: async () => { throw new HttpError(422, "TOO_LARGE", "The archive is larger than 1 GB. Unpack it into the folder instead."); } }); continue; }
+      try { for (const i of await zipConnector(await readFile(f.abs)).list()) items.push({ ...i, externalId: `${f.rel}!${i.externalId}`, path: `${f.rel.replace(/\.zip$/i, "")}/${i.path}` }); }
+      catch (e: any) { items.push({ externalId: f.rel, name: path.basename(f.rel), path: f.rel, meta: {}, fetch: async () => { throw e; } }); }
+    }
+    return items;
+  } };
 }
 
 // ───────────── CSV / JSON manifest ─────────────
@@ -88,7 +124,7 @@ export function driveConnector(folder: string, key = cfg.GOOGLE_DRIVE_API_KEY, g
           if (x.mimeType === "application/vnd.google-apps.folder") { if (f.depth < 6) queue.push({ id: x.id, path: `${f.path}/${x.name}`, depth: f.depth + 1 }); continue; }
           const doc = /google-apps\.(document|presentation)$/.test(x.mimeType); if (/google-apps/.test(x.mimeType) && !doc) continue;
           const g = Object.fromEntries(Object.entries(guessMeta(x.name)).filter(([, v]) => v !== undefined));
-          items.push({ externalId: x.id, name: doc ? `${x.name}.pdf` : x.name, url: `https://drive.google.com/file/d/${x.id}/view`, referenceOnly: x.capabilities?.canDownload === false, meta: { ...guessMeta(f.path), ...g },
+          items.push({ externalId: x.id, name: doc ? `${x.name}.pdf` : x.name, path: `${f.path}/${x.name}`, url: `https://drive.google.com/file/d/${x.id}/view`, referenceOnly: x.capabilities?.canDownload === false, meta: { ...guessMeta(f.path), ...g },
             fetch: async () => { if (Number(x.size) > cfg.MAX_UPLOAD_MB * 1048576) throw new HttpError(422, "TOO_LARGE", "File is too large"); return Buffer.from(await (await call(doc ? `${G}/${x.id}/export?mimeType=application/pdf` : `${G}/${x.id}?alt=media&supportsAllDrives=true`)).arrayBuffer()); } });
           if (items.length > 2000) throw new HttpError(422, "TOO_MANY", "The folder holds more than 2000 files. Import subfolders instead.");
         }
@@ -156,30 +192,73 @@ export interface ImportOpts { visibility: "PUBLIC" | "PENDING"; defaults?: Parti
 export const runImport = async (user: AuthUser, c: Connector, opts: ImportOpts) => (await startImport(user, c, opts)).done;
 /** Listing happens first, so a bad archive or link is reported at once; the files then load in the background. */
 export async function startImport(user: AuthUser, c: Connector, opts: ImportOpts) {
+  await assertNoDemo();
   const items = await c.list();
   const run = await db.importRun.create({ data: { connector: c.name, userId: user.id, config: { items: items.length, ...opts.defaults } as object } });
   return { run, done: execute(user, c, opts, items, run) };
 }
+/** The Semester 4 catalogue in the form the classifier needs. */
+export async function classifySubjects(universityId: string): Promise<ClassifySubject[]> {
+  const s = await db.subject.findMany({ where: { universityId }, include: { topics: { where: { status: { not: "REJECTED" } }, include: { aliases: true } } }, orderBy: { order: "asc" } });
+  return s.map((x) => ({ id: x.id, code: x.code, name: x.name, kind: x.kind, previousCodes: x.previousCodes, topics: x.topics.map((t) => ({ id: t.id, name: t.name, aliases: t.aliases.map((a) => a.alias) })) }));
+}
+export interface Decision { subjectId?: string; meta: Partial<UploadMeta>; problem?: string; note?: string }
+/** What the person said wins, then the file name, then the document itself. Contradictions and gaps are returned as a problem, never guessed. */
+export function decide(it: ImportItem, c: Classified, subjects: ClassifySubject[], defaults: Partial<UploadMeta> = {}): Decision {
+  const { courseCode: code, ...named } = it.meta, coded = code ? subjects.find((s) => s.code === code || s.previousCodes.includes(code)) : undefined, name = (id?: string | null) => subjects.find((s) => s.id === id)?.name;
+  const subjectId = defaults.subjectId ?? (c.conflict ? undefined : c.subjectId ?? coded?.id), category = (named.category ?? c.category ?? defaults.category ?? undefined) as ResourceCategory | undefined;
+  const meta: Partial<UploadMeta> = { ...named, category, examType: named.examType ?? (c.examType as ExamType | null), academicYear: named.academicYear ?? c.academicYear };
+  if (!subjectId) return { meta, problem: c.conflict ? `Not imported: ${c.conflict}. Correct the file name, or move the file into a folder named after the right subject.` : code || c.foreignCode ? `${code ?? c.foreignCode} is not in the Semester 4 catalogue, so it was not imported` : "The subject could not be determined. Put the file in a folder named after the subject, for example \"Operating Systems\"." };
+  if (!category) return { subjectId, meta, problem: `Subject: ${name(subjectId)}. The type of document could not be determined. Put it in a folder named PYQ, Assignment, Tutorial, Lecture or Handout.` };
+  const ev = [!defaults.subjectId && c.subjectEvidence && `${name(subjectId)}: ${c.subjectEvidence}`, !named.category && c.category && `type: ${c.categoryEvidence}`].filter(Boolean);
+  return { subjectId, meta, note: ev.length ? `Identified by ${ev.join("; ")}` : undefined };
+}
+const NONE: Classified = { subjectId: null, subjectEvidence: "", conflict: null, foreignCode: null, category: null, categoryEvidence: "", examType: null, academicYear: null, ocr: false };
+/** Course handouts go first: they set the topics that everything after them is matched to. */
+const FIRST: Record<string, number> = { HANDOUT: 0, PYQ: 1 };
+
 async function execute(user: AuthUser, c: Connector, opts: ImportOpts, items: ImportItem[], run: { id: string }) {
   const log = (item: string, outcome: string, detail?: string, resourceId?: string, attempts = 1) => db.importLog.create({ data: { runId: run.id, item, outcome, detail, resourceId, attempts } });
-  for (const it of items) {
+  const subjects = await classifySubjects(opts.universityId); let transient = false;
+  for (const it of [...items].sort((a, b) => (FIRST[a.meta.category ?? ""] ?? 2) - (FIRST[b.meta.category ?? ""] ?? 2))) {
     try {
-      const code = it.meta.courseCode;
-      const subject = opts.defaults?.subjectId ? { id: opts.defaults.subjectId } : code ? await db.subject.findFirst({ where: { universityId: opts.universityId, OR: [{ code }, { previousCodes: { has: code } }] } }) : null;
-      if (!subject) { await log(it.name, "FAILED", code ? `${code} is not in the Semester 4 catalogue, so it was not imported` : "No course code found in the file name or manifest"); continue; }
-      const category = it.meta.category ?? opts.defaults?.category;
       if (it.referenceOnly) { await log(it.name, "REFERENCE_ONLY", `Not marked as authorised, so only the link was recorded: ${it.url ?? "no link"}`); continue; }
-      if (!category) { await log(it.name, "FAILED", "Resource type could not be determined. Add a category to the manifest or rename the file."); continue; }
-      const { value: data, attempts } = await withRetry(it.fetch);
-      const { courseCode: _c, ...meta } = it.meta;
-      const known = await db.resourceSource.findFirst({ where: { connector: c.name, externalId: it.externalId, resource: { subjectId: subject.id } } });
-      const r = await ingest(user, it.name, data, { ...opts.defaults, ...meta, subjectId: subject.id, category, visibility: opts.visibility, source: { connector: c.name, externalId: it.externalId, url: it.url, ...meta.source }, replaceResourceId: known?.resourceId });
-      const missing = category === "PYQ" ? [!meta.examType && "exam type", !meta.academicYear && "academic year"].filter(Boolean) : [];
-      await log(it.name, r.outcome, [r.message, missing.length ? `Not in the file name: ${missing.join(", ")} (will be read from the paper)` : ""].filter(Boolean).join(". "), r.resourceId, attempts);
+      const { value: data, attempts } = await withRetry(it.fetch), ext = sniff(data, it.name);
+      if (ext === "zip") throw new HttpError(422, "NESTED_ARCHIVE", "This is an archive inside an archive. Unpack it first.");
+      const seen = await db.resourceSource.findFirst({ where: { connector: c.name, externalId: it.externalId, resource: { currentVersion: { contentHash: createHash("sha256").update(data).digest("hex") } } } });
+      if (seen) { await log(it.name, "UNCHANGED", "Already imported", seen.resourceId, attempts); continue; }
+      const cls = await withRetry(() => ai.classify(data, ext, it.path ?? it.name, subjects)).then((r) => r.value, (e) => { if (e instanceof HttpError && e.status === 422 && it.meta.courseCode) return { ...NONE }; throw e; }); // unreadable, but clearly named: processing will report the reason
+      const d = decide(it, cls, subjects, opts.defaults);
+      if (d.problem || !d.subjectId) { await log(it.name, "FAILED", d.problem, undefined, attempts); continue; }
+      const known = await db.resourceSource.findFirst({ where: { connector: c.name, externalId: it.externalId, resource: { subjectId: d.subjectId } } });
+      const r = await ingest(user, it.name, data, { ...opts.defaults, ...d.meta, subjectId: d.subjectId, category: d.meta.category!, visibility: opts.visibility, source: { connector: c.name, externalId: it.externalId, url: it.url, ...d.meta.source }, replaceResourceId: known?.resourceId });
+      const missing = d.meta.category === "PYQ" ? [!d.meta.examType && "exam type", !d.meta.academicYear && "academic year"].filter(Boolean) : [];
+      await log(it.name, r.outcome, [r.message, d.note, missing.length ? `Not found: ${missing.join(", ")}. Add it under Admin, Documents` : ""].filter(Boolean).join(". "), r.resourceId, attempts);
       if (it.url) await sleep(opts.delayMs ?? (c.name === "google-drive" ? 200 : 1500)); // be polite to remote sources
-    } catch (e: any) { await log(it.name, "FAILED", e.message, undefined, e.attempts ?? 1); }
+    } catch (e: any) { if (!(e instanceof HttpError) || e.status >= 500) transient = true; await log(it.name, "FAILED", e.message, undefined, e.attempts ?? 1); }
   }
-  return db.importRun.update({ where: { id: run.id }, data: { status: "DONE", finishedAt: new Date() }, include: { logs: { orderBy: { createdAt: "asc" } } } });
+  const done = await db.importRun.update({ where: { id: run.id }, data: { status: "DONE", finishedAt: new Date() }, include: { logs: { orderBy: { createdAt: "asc" } } } });
+  return { ...done, transient };
+}
+
+// ───────────── watched folder ─────────────
+export interface Watch { userId: string; signature: string; lastRun: string }
+export const folderWatch = async () => ((await db.setting.findUnique({ where: { key: "folderWatch" } }))?.value as Watch | undefined) ?? null;
+export const setFolderWatch = (value: Watch | null) => (value ? db.setting.upsert({ where: { key: "folderWatch" }, create: { key: "folderWatch", value: value as object }, update: { value: value as object } }) : db.setting.deleteMany({ where: { key: "folderWatch" } }));
+let watching = false;
+/** Called every minute. Imports only when something changed, and only once the newest file has stopped growing. */
+export async function runFolderWatch(root = importDir, settleMs = 10_000) {
+  const w = await folderWatch(); if (!w || watching) return null;
+  const files = await scanFolder(root), signature = createHash("sha256").update(JSON.stringify(files.map((f) => [f.rel, f.size, f.mtime]))).digest("hex");
+  if (signature === w.signature || files.some((f) => Date.now() - f.mtime < settleMs)) return null;
+  const user = await db.user.findUnique({ where: { id: w.userId } }); if (user?.role !== "ADMIN") return null;
+  if (await db.importRun.count({ where: { connector: "folder", status: "RUNNING" } })) return null;
+  watching = true;
+  try {
+    const r = await runImport(user, folderConnector(root), { visibility: "PUBLIC", universityId: (await db.university.findFirstOrThrow()).id });
+    // If a service was down, leave the signature alone so the next check tries again.
+    await setFolderWatch({ ...w, signature: r.transient ? "" : signature, lastRun: new Date().toISOString() }); return r;
+  } finally { watching = false; }
 }
 
 /** Runs every few minutes from the server; starts Drive folders whose interval has passed. */

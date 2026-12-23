@@ -1,5 +1,5 @@
 /** Integration tests: real database, real document service, synthetic Operating Systems fixtures. */
-import { readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,8 @@ import { hashPassword } from "../src/lib/auth.ts";
 import { db } from "../src/lib/db.ts";
 import { seedCatalogue } from "../src/scripts/catalogue.ts";
 import { drain, enqueue } from "../src/services/jobs.ts";
+import { folderConnector, runFolderWatch, runImport, setFolderWatch } from "../src/services/importer.ts";
+import { ingest } from "../src/services/uploads.ts";
 import { zip } from "./zip.ts";
 
 const app = createApp(), P = "a-long-password", FX = path.join(ROOT, "tests/fixtures/generated"), fx = (f: string) => path.join(FX, `CSC2201_${f}`);
@@ -119,6 +121,35 @@ describe("imports and jobs", () => {
   it("recovers a job whose worker died, and leaves a healthy one alone", async () => { const v = (await db.resource.findUniqueOrThrow({ where: { id: ete } })).currentVersionId!, dead = await db.processingJob.create({ data: { type: "PROCESS_DOCUMENT", versionId: v, subjectId: os, status: "RUNNING", attempts: 1, heartbeat: new Date(Date.now() - 200_000) } }), live = await db.processingJob.create({ data: { type: "PROCESS_DOCUMENT", versionId: v, status: "RUNNING", attempts: 1, heartbeat: new Date() } }); await drain(); expect((await db.processingJob.findUniqueOrThrow({ where: { id: dead.id } })).status).toBe("DONE"); expect((await db.processingJob.findUniqueOrThrow({ where: { id: live.id } })).status).toBe("RUNNING"); await db.processingJob.delete({ where: { id: live.id } }); });
   it("keeps the old version readable while the document service is down, then retries", async () => { const spy = vi.spyOn(ai, "extract").mockRejectedValueOnce(new Error("connection refused")); const v = (await db.resource.findUniqueOrThrow({ where: { id: ete } })).currentVersionId!, j = await enqueue("PROCESS_DOCUMENT", { versionId: v, subjectId: os }); await drain(); expect(await db.processingJob.findUniqueOrThrow({ where: { id: j.id } })).toMatchObject({ status: "QUEUED", attempts: 1 }); expect((await get(alice, `/documents/${ete}/questions`)).length).toBe(10); await db.processingJob.update({ where: { id: j.id }, data: { runAfter: new Date() } }); await drain(); expect((await db.processingJob.findUniqueOrThrow({ where: { id: j.id } })).status).toBe("DONE"); spy.mockRestore(); });
   it("a corrupt file fails once with a clear message", async () => { const r = (await alice.post("/api/v1/uploads").field("subjectId", os).field("category", "LECTURE_PDF").attach("files", Buffer.from("%PDF-1.4 broken"), "bad.pdf").expect(200)).body.data[0]; await drain(); const d = await get(alice, `/documents/${r.resourceId}`); expect(d.versions[0].status).toBe("FAILED"); expect(d.versions[0].statusDetail).toBeTruthy(); expect(d.versions[0].jobs[0].status).toBe("FAILED"); });
+});
+describe("local folder", () => {
+  const root = path.join(storageDir, "../test-import"), put = async (rel: string, data: Buffer) => { await mkdir(path.dirname(path.join(root, rel)), { recursive: true }); await writeFile(path.join(root, rel), data); };
+  const opts = async () => ({ visibility: "PUBLIC" as const, universityId: (await db.university.findFirstOrThrow()).id }), who = async () => { const u = await db.user.findUniqueOrThrow({ where: { email: "admin@t.test" } }); return { id: u.id, role: u.role } as any; };
+  it("files documents by their content, reports what it cannot place, and imports only changes later", async () => {
+    await rm(root, { recursive: true, force: true });
+    await put("scan0007.pdf", await readFile(fx("MAKEUP_2022-23_scanned.pdf"))); await put("Drive download.zip", zip([{ name: "Sem 4/Operating Systems/slides.pptx", data: await readFile(fx("Lecture_09_File_and_Disk.pptx")) }])); await put("CSC2203_ETE_2023-24.pdf", await readFile(fx("ETE_2023-24.pdf"))); await put(".hidden.pdf", Buffer.from("%PDF-1.4")); await put("half.pdf.crdownload", Buffer.from("x"));
+    const r = await runImport(await who(), folderConnector(root), await opts()), by = (n: string) => r.logs.find((l) => l.item === n)!; expect(r.logs).toHaveLength(3);
+    expect(by("scan0007.pdf")).toMatchObject({ outcome: "IMPORTED", detail: expect.stringContaining("Operating Systems") }); expect(by("slides.pptx").outcome).toMatch(/IMPORTED|DUPLICATE/); expect(by("CSC2203_ETE_2023-24.pdf")).toMatchObject({ outcome: "FAILED", detail: expect.stringMatching(/Computer Networks.*Operating Systems/) });
+    await drain(); expect(await db.examination.findFirst({ where: { resourceId: by("scan0007.pdf").resourceId! } })).toMatchObject({ examType: "MAKEUP", academicYear: "2022-23" });
+    const again = await runImport(await who(), folderConnector(root), await opts()); expect(again.logs.filter((l) => l.outcome === "IMPORTED")).toHaveLength(0); expect(again.logs.find((l) => l.item === "scan0007.pdf")!.outcome).toBe("UNCHANGED");
+  });
+  it("a watched folder imports once per change and waits for unfinished copies", async () => {
+    await setFolderWatch({ userId: (await who()).id, signature: "", lastRun: "" }); expect(await runFolderWatch(root, 1e9)).toBeNull(); expect(await runFolderWatch(root, 0)).not.toBeNull(); expect(await runFolderWatch(root, 0)).toBeNull(); await put("Assignments/os work.docx", await readFile(fx("Assignment_2.docx"))); expect((await runFolderWatch(root, 0))!.logs).toHaveLength(4); await setFolderWatch(null); expect(await runFolderWatch(root, 0)).toBeNull(); await drain();
+  });
+  it("students cannot start it", async () => { await alice.post("/api/v1/imports/folder").send({ authorised: true }).expect(403); await rm(root, { recursive: true, force: true }); });
+});
+describe("demo data", () => {
+  it("cannot be mixed with real papers, and removal restores the official syllabus but keeps progress", async () => {
+    const data = await readFile(fx("Lecture_05_Processes_and_Deadlock.pdf")), daa = (await db.subject.findFirstOrThrow({ where: { code: "CSC2202" } })).id, u = await db.user.findUniqueOrThrow({ where: { email: "admin@t.test" } }), user = { id: u.id, role: u.role } as any;
+    await expect(ingest(user, "a.pdf", data, { subjectId: daa, category: "LECTURE_PDF", visibility: "PUBLIC", isDemo: true })).rejects.toMatchObject({ code: "REAL_DATA" });
+    const names = async () => (await db.topic.findMany({ where: { subjectId: daa }, orderBy: { key: "asc" } })).map((t) => [t.key, t.origin, t.legacy]), before = await names(), t0 = await db.topic.findFirstOrThrow({ where: { subjectId: daa } });
+    await post(admin, "/flashcards", { subjectId: daa, front: "mine", back: "kept" }); await admin.patch(`/api/v1/progress/${t0.id}`).send({ state: "MASTERED" }).expect(200);
+    const v = await ingest(user, "demo.pdf", await readFile(fx("Course_Handout.pdf")), { subjectId: daa, category: "HANDOUT", visibility: "PRIVATE", isDemo: true }).catch((e) => e); expect(v.code).toBe("REAL_DATA");
+    const r = await db.resource.create({ data: { subjectId: daa, category: "HANDOUT", title: "demo", visibility: "PUBLIC", ownerId: u.id, isDemo: true } }); await db.topic.create({ data: { subjectId: daa, name: "From demo", key: "from demo" } }); await db.flashcard.create({ data: { userId: u.id, subjectId: daa, front: "d", back: "d", origin: "EXTRACTED", citation: { resourceId: r.id } } });
+    await expect(up(admin, "ETE_2023-24.pdf", "PYQ", PUB)).rejects.toThrow(); expect((await admin.post("/api/v1/imports/drive").send({ folder: "x".repeat(20), authorised: true })).status).toBeGreaterThanOrEqual(400);
+    await alice.delete("/api/v1/admin/demo").expect(403); expect((await admin.delete("/api/v1/admin/demo").expect(200)).body.data).toEqual({ documents: 1, derived: 1 }); expect(await names()).toEqual(before);
+    expect((await db.studentProgress.findFirstOrThrow({ where: { userId: u.id, topic: { subjectId: daa, key: t0.key } } })).state).toBe("MASTERED"); expect((await db.flashcard.findMany({ where: { userId: u.id, subjectId: daa } })).map((c) => c.front)).toEqual(["mine"]); await drain();
+  });
 });
 describe("deletion", () => {
   it("deleting an account erases private files and data but keeps approved shared ones", async () => { const keep = (await get(alice, `/subjects/${os}/resources?mine=true`)).filter((r: any) => r.visibility === "PUBLIC").map((r: any) => r.id), u = await db.user.findUniqueOrThrow({ where: { email: "alice@t.test" } }); expect((await alice.get("/api/v1/auth/export").expect(200)).body.data.chats.length).toBeGreaterThan(0); await alice.delete("/api/v1/auth/me").send({ password: "wrong-password" }).expect(400); await alice.delete("/api/v1/auth/me").send({ password: P }).expect(200); await alice.get("/api/v1/subjects").expect(401); expect(await db.resource.count({ where: { ownerId: u.id } })).toBe(0); expect(await db.resource.count({ where: { id: { in: keep } } })).toBe(keep.length); expect(await db.resource.count({ where: { visibility: "PRIVATE" } })).toBe(0); expect(await db.auditLog.count({ where: { userId: u.id } })).toBe(0); });

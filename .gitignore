@@ -6,6 +6,7 @@ __pycache__/
 .pytest_cache/
 .env
 storage/
+import/
 models/
 packages/database/src/generated/
 test-results/

@@ -5,11 +5,12 @@ import { ROOT } from "../config.ts";
 import { db } from "../lib/db.ts";
 import { drain } from "../services/jobs.ts";
 import { guessMeta } from "../services/importer.ts";
-import { ingest, removeResource } from "../services/uploads.ts";
+import { removeDemo } from "../services/demo.ts";
+import { ingest } from "../services/uploads.ts";
 import { seedCatalogue } from "./catalogue.ts";
 
 await seedCatalogue();
-if (process.argv.includes("--remove")) { const r = await db.resource.findMany({ where: { isDemo: true } }); for (const x of r) await removeResource(x.id); await drain(); console.log(`Removed ${r.length} demo documents.`); }
+if (process.argv.includes("--remove")) { const r = await removeDemo(null); await drain(); console.log(`Removed ${r.documents} demo documents and ${r.derived} notes, cards, tests, plans and chats made from them.`); }
 else {
   const admin = await db.user.findFirst({ where: { role: "ADMIN" } }); if (!admin) throw new Error("Run `npm run db:seed` first (it creates the administrator)");
   const os = await db.subject.findFirstOrThrow({ where: { code: "CSC2201" } }), dir = path.join(ROOT, "tests/fixtures/generated");

@@ -6,6 +6,7 @@
   "workspaces": ["apps/*", "packages/*"],
   "engines": { "node": ">=22" },
   "scripts": {
+    "app": "bash infrastructure/scripts/start.sh",
     "setup": "bash infrastructure/scripts/setup.sh",
     "dev": "concurrently -k -n ai,api,web -c magenta,blue,green \"npm run dev:ai\" \"npm run dev:api\" \"npm run dev:web\"",
     "dev:ai": "bash infrastructure/scripts/run-ai.sh",
@@ -15,6 +16,7 @@
     "db:migrate": "npm run migrate -w @muj/database",
     "db:seed": "npm run seed -w @muj/api",
     "demo": "npm run demo -w @muj/api --",
+    "import": "npm run import -w @muj/api --",
     "fixtures": "services/ai/.venv/bin/python tests/fixtures/generate.py",
     "build": "npm run build -w @muj/api && npm run build -w @muj/web",
     "typecheck": "npm run typecheck --workspaces --if-present",

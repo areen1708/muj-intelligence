@@ -8,16 +8,19 @@ All features of the specification are built and scoped to MUJ B.Tech CSE Semeste
 ## Test results (last run)
 | Suite | Result |
 |---|---|
-| Document service, pytest | 18 passed |
-| API: units, integration, security, providers, migrations | 111 passed |
+| Document service, pytest | 33 passed |
+| API: units, integration, security, providers, migrations | 115 passed |
 | Web components | 7 passed |
-| Browser: 20-step acceptance, privacy, phone | 3 passed, three runs in a row |
+| Browser: 20-step acceptance, privacy, phone, folder import | 4 passed |
 | Type check, production build | clean |
 | GitHub Actions: all suites above and both Docker image builds | passed |
 | Extraction and matching on synthetic documents | see docs/EVALUATION.md |
 
 ## Done
 - Catalogue verified against the official 2025-26 scheme and syllabus PDFs
+- Automatic import of a local folder (with Google Drive ZIPs), classified by document content
+- One-command Mac installer
+- Demo data that cannot mix with real papers and can be removed completely
 - Uploads, versions, ZIP, manifest and Drive import, job queue with recovery
 - Question extraction, OCR, topics, similarity, duplicate papers, statistics, priority score
 - Smart Reader, paper viewer with links in both directions, revision mode, phone layout
@@ -28,7 +31,7 @@ All features of the specification are built and scoped to MUJ B.Tech CSE Semeste
 ## Not done, or not verified
 - No real papers loaded, so no accuracy figure for real documents
 - The whole application has not been started with `docker compose up` (CI builds both images)
-- Setup tested on a clean Linux copy, not on a Mac
+- The installer has not run on the owner's MacBook
 - Google Drive and the three AI providers tested against stubs only
 - No MUJStella connector (its terms forbid it), no email, no password reset
 
@@ -44,8 +47,8 @@ All features of the specification are built and scoped to MUJ B.Tech CSE Semeste
 See docs/ARCHITECTURE.md and the last section of docs/LIMITATIONS.md.
 
 ## Next steps
-1. Run `npm run setup` on the Mac and fix anything it reports
-2. Remove demo data, upload the real Operating Systems handout and papers you may use
+1. Run the Mac installer on the MacBook
+2. Put the real handouts, papers and lectures into `import/` and import them
 3. Correct the results under Admin, then label them in `tests/evaluation` and publish real accuracy
 4. Connect Ollama and compare its answers with the built-in ones
 5. Confirm the Project Based Learning code with the department

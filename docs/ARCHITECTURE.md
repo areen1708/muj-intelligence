@@ -19,6 +19,9 @@ flowchart LR
 | `packages/shared` | Types and labels used by API and web |
 | `tests` | Fixtures, evaluation, browser tests |
 
+## Importing
+Connectors (`folder`, `zip`, `manifest`, `google-drive`) only list items and return bytes. One runner in `services/importer.ts` retries, detects unchanged files by hash, asks the Python service to classify each document (`services/ai/app/classify.py`), and combines that with the file name in `decide`. A contradiction or a gap stops that file with a reason. Handouts are imported first because they define the topics.
+
 ## From upload to underline
 1. **Upload.** Type is checked by content, not name. The original is stored unchanged under its SHA-256, and a job row is written in the same transaction.
 2. **Process** (`services/pipeline.ts`). The Python service returns pages, text blocks and word positions as fractions of the page. Papers also yield questions, marks, choices and the region of each question.

@@ -18,6 +18,7 @@ const env = z.object({
   ADMIN_EMAIL: opt, ADMIN_PASSWORD: opt,
   STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
   STORAGE_DIR: z.string().default("./storage"),
+  IMPORT_DIR: z.string().default("./import"),
   S3_ENDPOINT: opt, S3_REGION: z.string().default("us-east-1"), S3_BUCKET: z.string().default("muj"), S3_ACCESS_KEY_ID: opt, S3_SECRET_ACCESS_KEY: opt,
   MAX_UPLOAD_MB: z.coerce.number().default(80),
   CLAMSCAN_PATH: opt,
@@ -36,4 +37,5 @@ const env = z.object({
 });
 export const cfg = env.parse(process.env);
 export const storageDir = path.resolve(ROOT, cfg.STORAGE_DIR);
+export const importDir = path.resolve(ROOT, cfg.IMPORT_DIR);
 if (cfg.NODE_ENV === "production" && (!cfg.AI_SERVICE_TOKEN || cfg.AI_SERVICE_TOKEN === "change-me")) throw new Error("Set AI_SERVICE_TOKEN in production");

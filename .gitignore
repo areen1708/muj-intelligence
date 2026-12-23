@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+storage/
+models/
+packages/database/src/generated/
+test-results/
+playwright-report/
+.DS_Store
+*.log
+apps/web/public/pdfjs/
+backups/

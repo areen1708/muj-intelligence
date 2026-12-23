@@ -1,0 +1,1001 @@
+// Embedding columns are pgvector `vector(384)` (all-MiniLM-L6-v2). Prisma cannot read them
+// natively, so they are accessed with parameterised raw SQL in apps/api/src/lib/vector.ts.
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [vector, pg_trgm]
+}
+
+enum Role {
+  STUDENT
+  CONTRIBUTOR
+  REVIEWER
+  ADMIN
+}
+
+enum ResourceCategory {
+  HANDOUT
+  LECTURE_PPT
+  LECTURE_PDF
+  FACULTY_NOTES
+  HANDWRITTEN_NOTES
+  PYQ
+  ASSIGNMENT
+  TUTORIAL
+  LAB_MANUAL
+  PRACTICAL
+  SOLUTION
+  REFERENCE
+  FORMULA_SHEET
+  STUDENT_NOTES
+}
+
+enum ExamType {
+  MTE
+  ETE
+  MAKEUP
+  SUMMER
+  OTHER
+}
+
+enum Visibility {
+  PRIVATE
+  PENDING
+  PUBLIC
+}
+
+enum DocStatus {
+  QUEUED
+  PROCESSING
+  READY
+  NEEDS_REVIEW
+  FAILED
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+
+enum ReviewStatus {
+  AUTO
+  APPROVED
+  REJECTED
+}
+
+enum QuestionSource {
+  EXAM
+  ASSIGNMENT
+  TUTORIAL
+}
+
+enum TopicState {
+  NOT_STARTED
+  LEARNING
+  UNDERSTOOD
+  PRACTISED
+  REVISION_REQUIRED
+  MASTERED
+}
+
+// ───────────── Academic hierarchy ─────────────
+model University {
+  id        String              @id @default(cuid())
+  name      String
+  shortName String              @unique
+  degrees   Degree[]
+  semesters Semester[]
+  curricula CurriculumVersion[]
+  subjects  Subject[]
+  users     User[]
+}
+
+model Degree {
+  id           String     @id @default(cuid())
+  universityId String
+  name         String
+  university   University @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  branches     Branch[]
+
+  @@unique([universityId, name])
+}
+
+model Branch {
+  id              String            @id @default(cuid())
+  degreeId        String
+  code            String
+  name            String
+  degree          Degree            @relation(fields: [degreeId], references: [id], onDelete: Cascade)
+  specialisations Specialisation[]
+  offerings       SubjectOffering[]
+
+  @@unique([degreeId, code])
+}
+
+model Specialisation {
+  id        String            @id @default(cuid())
+  branchId  String
+  name      String
+  branch    Branch            @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  offerings SubjectOffering[]
+
+  @@unique([branchId, name])
+}
+
+model Semester {
+  id           String            @id @default(cuid())
+  universityId String
+  number       Int
+  yearOfStudy  Int
+  /// "Physics Cycle" / "Chemistry Cycle" for first year, otherwise empty
+  cycle        String            @default("")
+  label        String
+  university   University        @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  offerings    SubjectOffering[]
+
+  @@unique([universityId, number, cycle])
+}
+
+model CurriculumVersion {
+  id           String            @id @default(cuid())
+  universityId String
+  name         String
+  startYear    Int?
+  isCurrent    Boolean           @default(false)
+  university   University        @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  offerings    SubjectOffering[]
+  modules      Module[]
+  resources    Resource[]
+
+  @@unique([universityId, name])
+}
+
+model Subject {
+  id                String            @id @default(cuid())
+  universityId      String
+  code              String
+  name              String
+  /// false until the code has been checked against an official MUJ document
+  codeConfirmed     Boolean            @default(false)
+  /// codes of the equivalent course in earlier curricula; old papers print these
+  previousCodes     String[]           @default([])
+  /// THEORY | LAB | PROJECT
+  kind              String             @default("THEORY")
+  credits           Int?
+  ltp               String?
+  sourceUrl         String?
+  sourceNote        String?
+  order             Int                @default(0)
+  /// Bumped whenever anything that feeds analytics changes; cache rows with an older revision are ignored.
+  analyticsRevision Int               @default(0)
+  university        University        @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  offerings         SubjectOffering[]
+  modules           Module[]
+  topics            Topic[]
+  resources         Resource[]
+  examinations      Examination[]
+  questions         Question[]
+  clusters          QuestionCluster[]
+  enrolments        Enrolment[]
+  caches            AnalyticsCache[]
+  plans             StudyPlan[]
+  studentExams      StudentExam[]
+  mockExams         MockExam[]
+  flashcards        Flashcard[]
+  conversations     AiConversation[]
+  notes             GeneratedNote[]
+
+  @@unique([universityId, code])
+}
+
+/// One subject can be offered to many branches, semesters and curricula.
+model SubjectOffering {
+  id                  String            @id @default(cuid())
+  subjectId           String
+  semesterId          String
+  branchId            String?
+  specialisationId    String?
+  curriculumVersionId String
+  isElective          Boolean           @default(false)
+  subject             Subject           @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  semester            Semester          @relation(fields: [semesterId], references: [id], onDelete: Cascade)
+  branch              Branch?           @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  specialisation      Specialisation?   @relation(fields: [specialisationId], references: [id], onDelete: Cascade)
+  curriculumVersion   CurriculumVersion @relation(fields: [curriculumVersionId], references: [id], onDelete: Cascade)
+
+  @@index([subjectId])
+  @@index([semesterId, branchId])
+}
+
+model Module {
+  id                  String             @id @default(cuid())
+  subjectId           String
+  curriculumVersionId String?
+  number              Int
+  title               String
+  legacy              Boolean            @default(false)
+  subject             Subject            @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  curriculumVersion   CurriculumVersion? @relation(fields: [curriculumVersionId], references: [id], onDelete: SetNull)
+  topics              Topic[]
+
+  @@index([subjectId, number])
+}
+
+model Topic {
+  id            String                      @id @default(cuid())
+  subjectId     String
+  moduleId      String?
+  parentId      String?
+  name          String
+  /// normalised name, unique per subject
+  key           String
+  order         Int                         @default(0)
+  /// true when the topic is not in the current course handout
+  legacy        Boolean                     @default(false)
+  /// OFFICIAL | HANDOUT | ADMIN
+  origin        String                      @default("HANDOUT")
+  status        ReviewStatus                @default(AUTO)
+  /// lecture numbers printed in the handout's lecture plan
+  lectures      Int[]                       @default([])
+  embedding     Unsupported("vector(384)")?
+  subject       Subject                     @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  module        Module?                     @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  parent        Topic?                      @relation("TopicTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children      Topic[]                     @relation("TopicTree")
+  aliases       TopicAlias[]
+  prerequisites TopicDependency[]           @relation("dependent")
+  requiredBy    TopicDependency[]           @relation("prerequisite")
+  questions     QuestionTopic[]
+  annotations   Annotation[]
+  progress      StudentProgress[]
+  studyTasks    StudyTask[]
+  flashcards    Flashcard[]
+  notes         PersonalNote[]
+  pageMappings  PageTopicMapping[]
+
+  @@unique([subjectId, key])
+}
+
+model TopicAlias {
+  id         String @id @default(cuid())
+  topicId    String
+  alias      String
+  normalised String
+  /// HANDOUT | CURATED | ADMIN
+  origin     String @default("CURATED")
+  topic      Topic  @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@unique([topicId, normalised])
+}
+
+model TopicDependency {
+  topicId        String
+  prerequisiteId String
+  origin         String @default("CURATED")
+  topic          Topic  @relation("dependent", fields: [topicId], references: [id], onDelete: Cascade)
+  prerequisite   Topic  @relation("prerequisite", fields: [prerequisiteId], references: [id], onDelete: Cascade)
+
+  @@id([topicId, prerequisiteId])
+}
+
+// ───────────── Users ─────────────
+model User {
+  id              String            @id @default(cuid())
+  email           String            @unique
+  name            String
+  passwordHash    String
+  role            Role              @default(STUDENT)
+  universityId    String?
+  /// explicit opt-in before private uploads may be sent to an external LLM
+  allowExternalAi Boolean           @default(false)
+  language        String            @default("hinglish")
+  createdAt       DateTime          @default(now())
+  university      University?       @relation(fields: [universityId], references: [id], onDelete: SetNull)
+  sessions        Session[]
+  resources       Resource[]
+  enrolments      Enrolment[]
+  progress        StudentProgress[]
+  pageProgress    PageProgress[]
+  bookmarks       Bookmark[]
+  personalNotes   PersonalNote[]
+  recentViews     RecentView[]
+  plans           StudyPlan[]
+  exams           StudentExam[]
+  mockExams       MockExam[]
+  attempts        StudentAttempt[]
+  flashcards      Flashcard[]
+  conversations   AiConversation[]
+  generatedNotes  GeneratedNote[]
+  studyDays       StudyDay[]
+}
+
+model Session {
+  /// SHA-256 of the cookie token; the raw token is never stored
+  id        String   @id
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Enrolment {
+  userId    String
+  subjectId String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject   Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@id([userId, subjectId])
+}
+
+// ───────────── Resources and extraction ─────────────
+model Resource {
+  id                  String             @id @default(cuid())
+  subjectId           String
+  ownerId             String?
+  curriculumVersionId String?
+  title               String
+  category            ResourceCategory
+  visibility          Visibility         @default(PRIVATE)
+  examType            ExamType?
+  academicYear        String?
+  facultyName         String?
+  /// clearly marks generated fixtures in the UI
+  isDemo              Boolean            @default(false)
+  currentVersionId    String?            @unique
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  subject             Subject            @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  owner               User?              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  curriculumVersion   CurriculumVersion? @relation(fields: [curriculumVersionId], references: [id], onDelete: SetNull)
+  currentVersion      ResourceVersion?   @relation("current", fields: [currentVersionId], references: [id], onDelete: SetNull)
+  versions            ResourceVersion[]  @relation("versions")
+  source              ResourceSource?
+  examination         Examination?
+  questions           Question[]
+  recentViews         RecentView[]
+  personalNotes       PersonalNote[]
+
+  @@index([subjectId, category])
+  @@index([ownerId])
+}
+
+model ResourceSource {
+  id          String   @id @default(cuid())
+  resourceId  String   @unique
+  connector   String
+  url         String?
+  externalId  String?
+  attribution String?
+  fetchedAt   DateTime @default(now())
+  resource    Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@index([connector, externalId])
+}
+
+model ResourceVersion {
+  id                   String          @id @default(cuid())
+  resourceId           String
+  version              Int
+  contentHash          String
+  originalFilename     String
+  fileType             String
+  sizeBytes            Int
+  storageKey           String
+  /// PDF rendition used by the reader; equals storageKey for PDFs
+  pdfKey               String?
+  pageCount            Int?
+  status               DocStatus       @default(QUEUED)
+  statusDetail         String?
+  extractionConfidence Float?
+  ocrUsed              Boolean         @default(false)
+  createdAt            DateTime        @default(now())
+  resource             Resource        @relation("versions", fields: [resourceId], references: [id], onDelete: Cascade)
+  currentOf            Resource?       @relation("current")
+  pages                DocumentPage[]
+  annotations          Annotation[]
+  jobs                 ProcessingJob[]
+  questions            Question[]
+
+  @@unique([resourceId, version])
+  @@index([contentHash])
+}
+
+model DocumentPage {
+  id               String                      @id @default(cuid())
+  versionId        String
+  number           Int
+  width            Float
+  height           Float
+  rotation         Int                         @default(0)
+  title            String?
+  text             String
+  notes            String?
+  wordCount        Int                         @default(0)
+  hasFormula       Boolean                     @default(false)
+  hasNumerical     Boolean                     @default(false)
+  hasDiagram       Boolean                     @default(false)
+  hasTable         Boolean                     @default(false)
+  hasCode          Boolean                     @default(false)
+  ocr              Boolean                     @default(false)
+  confidence       Float                       @default(1)
+  embedding        Unsupported("vector(384)")?
+  version          ResourceVersion             @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  blocks           DocumentTextBlock[]
+  annotations      Annotation[]
+  questionMappings QuestionPageMapping[]
+  topicMappings    PageTopicMapping[]
+  pageProgress     PageProgress[]
+
+  @@unique([versionId, number])
+}
+
+model DocumentTextBlock {
+  id            String       @id @default(cuid())
+  pageId        String
+  order         Int
+  /// title | heading | bullet | paragraph | table | formula | image | code
+  kind          String
+  level         Int          @default(0)
+  text          String
+  /// set by a reviewer; `text` keeps the original extraction
+  correctedText String?
+  confidence    Float        @default(1)
+  /// [x0,y0,x1,y1] normalised to 0..1 of the displayed (rotated) page
+  bbox          Json
+  /// [[word,x0,y0,x1,y1], ...] same coordinate space
+  words         Json
+  page          DocumentPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  annotations   Annotation[]
+
+  @@unique([pageId, order])
+}
+
+// ───────────── Examinations and questions ─────────────
+model Examination {
+  id              String        @id @default(cuid())
+  subjectId       String
+  resourceId      String        @unique
+  examType        ExamType?
+  academicYear    String?
+  examDate        String?
+  durationMinutes Int?
+  maxMarks        Float?
+  /// { "<group>": { "pick": 1, "evidence": "OR" } }
+  choiceRules     Json          @default("{}")
+  sections        Json          @default("[]")
+  /// raw metadata exactly as extracted, never edited
+  extracted       Json          @default("{}")
+  warnings        String[]      @default([])
+  reviewStatus    ReviewStatus  @default(AUTO)
+  duplicateOfId   String?
+  subject         Subject       @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  resource        Resource      @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  duplicateOf     Examination?  @relation("duplicates", fields: [duplicateOfId], references: [id], onDelete: SetNull)
+  duplicates      Examination[] @relation("duplicates")
+  questions       Question[]
+
+  @@index([subjectId, examType, academicYear])
+}
+
+model Question {
+  id            String                      @id @default(cuid())
+  subjectId     String
+  resourceId    String
+  versionId     String
+  examinationId String?
+  source        QuestionSource
+  order         Int
+  section       String?
+  number        String
+  sub           String?
+  label         String
+  /// shared stem printed above subparts
+  context       String?
+  text          String
+  marks         Float?
+  type          String
+  bloom         String?
+  bloomPrinted  Boolean                     @default(false)
+  isNumerical   Boolean                     @default(false)
+  courseOutcome String?
+  choiceGroup   String?
+  choiceOption  String?
+  page          Int
+  /// [{page, rect:[x0,y0,x1,y1]}] normalised
+  regions       Json
+  confidence    Float
+  /// untouched parser output
+  extracted     Json
+  reviewStatus  ReviewStatus                @default(AUTO)
+  clusterId     String?
+  embedding     Unsupported("vector(384)")?
+  subject       Subject                     @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  resource      Resource                    @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  version       ResourceVersion             @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  examination   Examination?                @relation(fields: [examinationId], references: [id], onDelete: Cascade)
+  cluster       QuestionCluster?            @relation(fields: [clusterId], references: [id], onDelete: SetNull)
+  topics        QuestionTopic[]
+  similarA      QuestionSimilarity[]        @relation("a")
+  similarB      QuestionSimilarity[]        @relation("b")
+  pageMappings  QuestionPageMapping[]
+  solutions     Solution[]
+  mockQuestions MockQuestion[]
+
+  @@index([subjectId, source])
+  @@index([examinationId])
+}
+
+model QuestionTopic {
+  questionId String
+  topicId    String
+  isPrimary  Boolean  @default(false)
+  /// share of the question's marks attributed to this topic; sums to 1 per question
+  weight     Float
+  confidence Float
+  /// PHRASE | SEMANTIC | ADMIN
+  method     String
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  topic      Topic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@id([questionId, topicId])
+  @@index([topicId])
+}
+
+model QuestionCluster {
+  id          String     @id @default(cuid())
+  subjectId   String
+  canonicalId String?
+  label       String
+  pattern     String
+  confidence  Float
+  /// set after an admin merge/split so re-analysis does not undo it
+  locked      Boolean    @default(false)
+  subject     Subject    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  questions   Question[]
+
+  @@index([subjectId])
+}
+
+model QuestionSimilarity {
+  aId        String
+  bId        String
+  /// EXACT | PARAPHRASE | NUMERIC_VARIANT | SAME_METHOD | SAME_CONCEPT
+  category   String
+  score      Float
+  components Json
+  a          Question @relation("a", fields: [aId], references: [id], onDelete: Cascade)
+  b          Question @relation("b", fields: [bId], references: [id], onDelete: Cascade)
+
+  @@id([aId, bId])
+  @@index([bId])
+}
+
+model QuestionPageMapping {
+  questionId String
+  pageId     String
+  /// DIRECT | STRONG | SUPPORTING | RELATED | UNCERTAIN
+  kind       String
+  score      Float
+  status     ReviewStatus @default(AUTO)
+  question   Question     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  page       DocumentPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@id([questionId, pageId])
+  @@index([pageId])
+}
+
+model PageTopicMapping {
+  pageId  String
+  topicId String
+  kind    String
+  score   Float
+  page    DocumentPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  topic   Topic        @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@id([pageId, topicId])
+  @@index([topicId])
+}
+
+/// Location only. Colour/priority is computed on read from live analytics so it can never go stale.
+model Annotation {
+  id        String             @id @default(cuid())
+  versionId String
+  pageId    String
+  blockId   String?
+  topicId   String
+  kind      String
+  /// PHRASE | FORMULA | DIAGRAM
+  target    String
+  text      String
+  rects     Json
+  score     Float
+  status    ReviewStatus       @default(AUTO)
+  version   ResourceVersion    @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  page      DocumentPage       @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  block     DocumentTextBlock? @relation(fields: [blockId], references: [id], onDelete: SetNull)
+  topic     Topic              @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@index([versionId])
+  @@index([topicId])
+}
+
+model Solution {
+  id         String       @id @default(cuid())
+  questionId String
+  /// OFFICIAL | AI | CONTRIBUTED
+  kind       String
+  content    String
+  citations  Json         @default("[]")
+  model      String?
+  status     ReviewStatus @default(AUTO)
+  createdAt  DateTime     @default(now())
+  question   Question     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([questionId])
+}
+
+// ───────────── Student activity ─────────────
+model StudentProgress {
+  userId      String
+  topicId     String
+  state       TopicState @default(NOT_STARTED)
+  theory      Boolean    @default(false)
+  numericals  Boolean    @default(false)
+  programming Boolean    @default(false)
+  diagrams    Boolean    @default(false)
+  definitions Boolean    @default(false)
+  updatedAt   DateTime   @updatedAt
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic       Topic      @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@id([userId, topicId])
+}
+
+model PageProgress {
+  userId String
+  pageId String
+  doneAt DateTime     @default(now())
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  page   DocumentPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@id([userId, pageId])
+}
+
+model StudyDay {
+  userId String
+  day    String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
+}
+
+model Bookmark {
+  id         String   @id @default(cuid())
+  userId     String
+  /// PAGE (target = resourceId:page) | QUESTION | RESOURCE
+  targetType String
+  targetId   String
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, targetType, targetId])
+}
+
+model PersonalNote {
+  id         String    @id @default(cuid())
+  userId     String
+  resourceId String?
+  page       Int?
+  topicId    String?
+  content    String
+  updatedAt  DateTime  @updatedAt
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resource   Resource? @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  topic      Topic?    @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model RecentView {
+  userId     String
+  resourceId String
+  page       Int      @default(1)
+  viewedAt   DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@id([userId, resourceId])
+}
+
+model StudentExam {
+  id        String   @id @default(cuid())
+  userId    String
+  subjectId String
+  examType  ExamType
+  startsAt  DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startsAt])
+}
+
+model StudyPlan {
+  id        String      @id @default(cuid())
+  userId    String
+  subjectId String
+  title     String
+  input     Json
+  summary   Json
+  createdAt DateTime    @default(now())
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject   Subject     @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  tasks     StudyTask[]
+
+  @@index([userId])
+}
+
+model StudyTask {
+  id       String    @id @default(cuid())
+  planId   String
+  order    Int
+  /// LEARN | PRACTISE | REVISE | BREAK
+  kind     String
+  title    String
+  minutes  Int
+  startMin Int
+  topicId  String?
+  links    Json      @default("[]")
+  /// TODO | DONE | SKIPPED
+  status   String    @default("TODO")
+  plan     StudyPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  topic    Topic?    @relation(fields: [topicId], references: [id], onDelete: SetNull)
+
+  @@index([planId, order])
+}
+
+model MockExam {
+  id              String           @id @default(cuid())
+  userId          String
+  subjectId       String
+  mode            String
+  title           String
+  durationMinutes Int
+  totalMarks      Float
+  blueprint       Json
+  createdAt       DateTime         @default(now())
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject         Subject          @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  questions       MockQuestion[]
+  attempts        StudentAttempt[]
+
+  @@index([userId])
+}
+
+model MockQuestion {
+  id               String    @id @default(cuid())
+  mockExamId       String
+  order            Int
+  label            String
+  text             String
+  marks            Float
+  choiceGroup      String?
+  /// PYQ | GENERATED
+  origin           String
+  sourceQuestionId String?
+  answer           String?
+  solution         String?
+  topicIds         String[]  @default([])
+  mockExam         MockExam  @relation(fields: [mockExamId], references: [id], onDelete: Cascade)
+  sourceQuestion   Question? @relation(fields: [sourceQuestionId], references: [id], onDelete: SetNull)
+}
+
+model StudentAttempt {
+  id          String    @id @default(cuid())
+  userId      String
+  mockExamId  String?
+  questionId  String?
+  answers     Json
+  evaluation  Json      @default("{}")
+  score       Float?
+  maxScore    Float?
+  startedAt   DateTime  @default(now())
+  submittedAt DateTime?
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mockExam    MockExam? @relation(fields: [mockExamId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Flashcard {
+  id           String   @id @default(cuid())
+  userId       String
+  subjectId    String
+  topicId      String?
+  front        String
+  back         String
+  citation     Json?
+  /// EXTRACTED | AI | MANUAL | MISTAKE
+  origin       String
+  ease         Float    @default(2.5)
+  intervalDays Int      @default(0)
+  repetitions  Int      @default(0)
+  dueAt        DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject      Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  topic        Topic?   @relation(fields: [topicId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, subjectId, front])
+  @@index([userId, dueAt])
+}
+
+model GeneratedNote {
+  id        String   @id @default(cuid())
+  userId    String
+  subjectId String
+  title     String
+  kind      String
+  /// EXTRACTIVE | AI
+  origin    String
+  content   String
+  citations Json     @default("[]")
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ───────────── AI ─────────────
+model AiConversation {
+  id        String      @id @default(cuid())
+  userId    String
+  subjectId String
+  title     String
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject   Subject     @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  messages  AiMessage[]
+
+  @@index([userId])
+}
+
+model AiMessage {
+  id             String         @id @default(cuid())
+  conversationId String
+  role           String
+  content        String
+  mode           String?
+  language       String?
+  /// "extractive" or "provider/model"
+  engine         String?
+  meta           Json           @default("{}")
+  createdAt      DateTime       @default(now())
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  citations      Citation[]
+
+  @@index([conversationId, createdAt])
+}
+
+model Citation {
+  id         String    @id @default(cuid())
+  messageId  String
+  marker     Int
+  label      String
+  resourceId String
+  versionId  String
+  page       Int
+  questionId String?
+  snippet    String
+  message    AiMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+}
+
+model AiUsage {
+  id           String   @id @default(cuid())
+  userId       String?
+  feature      String
+  provider     String
+  model        String
+  inputTokens  Int
+  outputTokens Int
+  costUsd      Float
+  latencyMs    Int
+  ok           Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// ───────────── Operations ─────────────
+model ProcessingJob {
+  id          String           @id @default(cuid())
+  /// PROCESS_DOCUMENT | ANALYSE_SUBJECT
+  type        String
+  versionId   String?
+  subjectId   String?
+  status      JobStatus        @default(QUEUED)
+  stage       String?
+  attempts    Int              @default(0)
+  maxAttempts Int              @default(3)
+  error       String?
+  runAfter    DateTime         @default(now())
+  /// refreshed while running; a stale heartbeat means the worker died and the job is requeued
+  heartbeat   DateTime?
+  createdAt   DateTime         @default(now())
+  finishedAt  DateTime?
+  version     ResourceVersion? @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAfter])
+}
+
+model ImportRun {
+  id         String      @id @default(cuid())
+  connector  String
+  userId     String?
+  status     String      @default("RUNNING")
+  config     Json        @default("{}")
+  startedAt  DateTime    @default(now())
+  finishedAt DateTime?
+  logs       ImportLog[]
+}
+
+model ImportLog {
+  id         String    @id @default(cuid())
+  runId      String
+  item       String
+  /// IMPORTED | UPDATED | DUPLICATE | UNCHANGED | FAILED | SKIPPED | REFERENCE_ONLY
+  outcome    String
+  detail     String?
+  resourceId String?
+  attempts   Int       @default(1)
+  createdAt  DateTime  @default(now())
+  run        ImportRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId])
+  @@index([outcome])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  target    String
+  detail    Json     @default("{}")
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model AnalyticsCache {
+  subjectId String
+  key       String
+  revision  Int
+  payload   Json
+  createdAt DateTime @default(now())
+  subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@id([subjectId, key])
+}
+
+model Setting {
+  key   String @id
+  value Json
+}
+
+model RemovalRequest {
+  id         String   @id @default(cuid())
+  resourceId String
+  userId     String?
+  reason     String
+  status     String   @default("OPEN")
+  createdAt  DateTime @default(now())
+}

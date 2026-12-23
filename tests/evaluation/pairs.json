@@ -1,0 +1,371 @@
+{
+ "_comment": "Hand-labelled synthetic question pairs for Semester 4 subjects (OS, DAA, Networks, AI). same=true means one question pattern (exact, reworded, or same numerical template). split=dev was used for tuning; split=test was written before its first run and is reported as is.",
+ "pairs": [
+  {
+   "split": "dev",
+   "same": true,
+   "a": "What is virtual memory? Explain paging with a diagram.",
+   "b": "Explain the concept of virtual memory and paging."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Calculate the number of page table entries for a 32 bit virtual address and 4 KB pages.",
+   "b": "Calculate the physical memory size for 20 bit frame numbers and 4 KB pages."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Define hit ratio.",
+   "b": "Define page fault."
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "Explain paging with a neat diagram.",
+   "b": "Describe the paging scheme of memory management."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Explain paging.",
+   "b": "Explain segmentation."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Explain page replacement policies.",
+   "b": "Find the number of page faults using FIFO for the reference string 7, 0, 1, 2, 0, 3 with 3 frames."
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "Find the number of page faults using FIFO page replacement for the reference string 7, 0, 1, 2, 0, 3 with 3 frames.",
+   "b": "Calculate the page faults with FIFO replacement for the string 2, 3, 2, 1, 5, 2, 4 using 3 frames."
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "Explain the Banker's algorithm for deadlock avoidance with an example.",
+   "b": "Describe the Banker's algorithm used for deadlock avoidance."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Explain deadlock prevention.",
+   "b": "Explain deadlock detection."
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "Compare paging and segmentation.",
+   "b": "Differentiate between paging and segmentation."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Compare paging and segmentation.",
+   "b": "Explain segmentation with an example."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Processes arrive at time 0 with burst times 5, 9 and 4 ms. Calculate the average waiting time using FCFS scheduling.",
+   "b": "Processes arrive at time 0 with burst times 5, 9 and 4 ms. Calculate the average turnaround time using FCFS scheduling."
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "Find the shortest path using Dijkstra's algorithm for the given graph.",
+   "b": "Apply Dijkstra's algorithm to find the shortest paths from A in the following graph."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Explain Prim's algorithm.",
+   "b": "Explain Kruskal's algorithm."
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "Explain the OSI reference model with a neat diagram.",
+   "b": "Describe the seven layers of the OSI model."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Explain the OSI model.",
+   "b": "Explain the TCP/IP model."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Explain BFS with an example.",
+   "b": "Explain DFS with an example."
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "What is a semaphore? Explain its operations.",
+   "b": "Explain semaphores and the wait and signal operations."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "What is a semaphore?",
+   "b": "What is a monitor?"
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "What is thrashing? How can it be controlled?",
+   "b": "Explain thrashing and the methods to prevent it."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Explain internal fragmentation.",
+   "b": "Explain external fragmentation."
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "The disk queue is 98, 183, 37, 122 and the head is at 53. Calculate the total head movement using SSTF.",
+   "b": "A disk has pending requests 55, 58, 39, 18 with the head at 100. Find the total head movement using SSTF."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "The disk queue is 98, 183, 37, 122 and the head is at 53. Calculate the total head movement using SSTF.",
+   "b": "The disk queue is 98, 183, 37, 122 and the head is at 53. Calculate the total head movement using SCAN."
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "Differentiate between a process and a thread.",
+   "b": "Compare processes and threads."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Differentiate between a process and a thread.",
+   "b": "Differentiate between a process and a program."
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "Find the longest common subsequence of ABCBDAB and BDCABA.",
+   "b": "Determine the LCS of the strings AGGTAB and GXTXAYB."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Find the longest common subsequence of ABCBDAB and BDCABA.",
+   "b": "Find the edit distance between ABCBDAB and BDCABA."
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "Solve the 0/1 knapsack problem for weights 2, 3, 4, 5, profits 3, 4, 5, 6 and capacity 5.",
+   "b": "Find the optimal solution of the 0/1 knapsack instance with weights 1, 3, 4, profits 15, 20, 30 and capacity 6."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Solve the 0/1 knapsack problem using dynamic programming for weights 2, 3, 4 and capacity 5.",
+   "b": "Solve the fractional knapsack problem for weights 2, 3, 4 and capacity 5."
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "Explain the N-Queens problem using backtracking.",
+   "b": "How is backtracking used to solve the N-Queens problem?"
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "What is an NP-hard problem?",
+   "b": "What is dynamic programming?"
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "Explain the three way handshake in TCP.",
+   "b": "How is a TCP connection established? Explain the three-way handshake."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Explain TCP.",
+   "b": "Explain UDP."
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "Divide the network 192.168.1.0/24 into 4 subnets and give the address ranges.",
+   "b": "Divide 10.0.0.0/24 into 8 subnets and list the range of each."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Explain distance vector routing.",
+   "b": "Explain link state routing."
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "Compare IPv4 and IPv6 headers.",
+   "b": "Differentiate between the IPv4 and IPv6 header formats."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Explain the Go-back-N protocol.",
+   "b": "Explain the Selective Repeat protocol."
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "Explain the A* algorithm with an example.",
+   "b": "Describe A* search and illustrate it with a suitable example."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Explain forward chaining.",
+   "b": "Explain backward chaining."
+  },
+  {
+   "split": "dev",
+   "same": true,
+   "a": "Explain alpha-beta pruning in game trees.",
+   "b": "What is alpha beta pruning? Explain with a game tree."
+  },
+  {
+   "split": "dev",
+   "same": false,
+   "a": "Explain propositional logic.",
+   "b": "Explain first order logic."
+  },
+  {
+   "split": "test",
+   "same": true,
+   "a": "Explain the readers writers problem.",
+   "b": "Describe the readers writers problem and its solution using semaphores."
+  },
+  {
+   "split": "test",
+   "same": false,
+   "a": "Explain the readers writers problem.",
+   "b": "Explain the dining philosophers problem."
+  },
+  {
+   "split": "test",
+   "same": true,
+   "a": "What is Belady's anomaly? Give an example.",
+   "b": "Explain Belady's anomaly with a suitable example."
+  },
+  {
+   "split": "test",
+   "same": false,
+   "a": "Explain preemptive scheduling.",
+   "b": "Explain non-preemptive scheduling."
+  },
+  {
+   "split": "test",
+   "same": true,
+   "a": "Three processes have burst times 3, 6 and 9 ms and arrive at time 0. Find the average waiting time for Round Robin with quantum 2.",
+   "b": "Calculate the average waiting time using Round Robin with a time quantum of 4 ms for burst times 10, 5 and 8 ms."
+  },
+  {
+   "split": "test",
+   "same": false,
+   "a": "Explain contiguous file allocation.",
+   "b": "Explain indexed file allocation."
+  },
+  {
+   "split": "test",
+   "same": true,
+   "a": "Construct the Huffman tree for the frequencies 5, 9, 12, 13, 16, 45.",
+   "b": "Build a Huffman code for characters with frequencies 10, 15, 30, 16, 29."
+  },
+  {
+   "split": "test",
+   "same": false,
+   "a": "Explain Huffman coding.",
+   "b": "Construct the Huffman tree for the frequencies 5, 9, 12, 13, 16, 45."
+  },
+  {
+   "split": "test",
+   "same": true,
+   "a": "Find the minimum cost of multiplying matrices with dimensions 10, 20, 30, 40 using matrix chain multiplication.",
+   "b": "Use matrix chain multiplication to parenthesise matrices of dimensions 5, 10, 3, 12, 5."
+  },
+  {
+   "split": "test",
+   "same": false,
+   "a": "Find the minimum spanning tree using Prim's algorithm for the given graph.",
+   "b": "Find the minimum spanning tree using Kruskal's algorithm for the given graph."
+  },
+  {
+   "split": "test",
+   "same": true,
+   "a": "Explain Cook's theorem.",
+   "b": "State Cook's theorem and explain its significance."
+  },
+  {
+   "split": "test",
+   "same": false,
+   "a": "Explain class P.",
+   "b": "Explain the class NP complete with an example."
+  },
+  {
+   "split": "test",
+   "same": true,
+   "a": "Explain NAT and its types.",
+   "b": "What is network address translation (NAT)? Discuss the different types."
+  },
+  {
+   "split": "test",
+   "same": false,
+   "a": "Explain ARP.",
+   "b": "Explain RARP."
+  },
+  {
+   "split": "test",
+   "same": true,
+   "a": "Explain TCP congestion control.",
+   "b": "Discuss the congestion control mechanism used in TCP."
+  },
+  {
+   "split": "test",
+   "same": false,
+   "a": "Explain flow control in TCP.",
+   "b": "Explain congestion control in TCP."
+  },
+  {
+   "split": "test",
+   "same": true,
+   "a": "What are intelligent agents? Explain their types.",
+   "b": "Explain the different types of intelligent agents."
+  },
+  {
+   "split": "test",
+   "same": false,
+   "a": "Explain the minimax algorithm.",
+   "b": "Explain alpha-beta pruning."
+  },
+  {
+   "split": "test",
+   "same": true,
+   "a": "Differentiate between forward chaining and backward chaining.",
+   "b": "Compare forward and backward chaining."
+  },
+  {
+   "split": "test",
+   "same": false,
+   "a": "Explain Bayesian networks.",
+   "b": "Explain Markov random fields."
+  }
+ ]
+}

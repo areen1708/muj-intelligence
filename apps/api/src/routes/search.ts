@@ -1,0 +1,21 @@
+import { z } from "zod";
+import { canSee } from "../lib/auth.ts";
+import { db } from "../lib/db.ts";
+import { route } from "../lib/router.ts";
+import { embedQuery, parseQuery, searchPages, searchQuestions, searchTopics } from "../services/retrieval.ts";
+import { questionInclude, slimQuestion } from "./academics.ts";
+
+route("get", "/search", { tag: "Search", summary: "Hybrid search over topics, questions, slides and documents. Understands \"os numericals\", \"paging 5 marks 2024\".", query: z.object({ q: z.string().trim().min(1).max(300), subjectId: z.string().optional() }) }, async ({ user, query }) => {
+  const { filter: f, text } = parseQuery(query.q), subject = f.code ? await db.subject.findFirst({ where: { OR: [{ code: f.code }, { previousCodes: { has: f.code } }] } }) : null, subjectId = subject?.id ?? query.subjectId;
+  const v = text ? await embedQuery(text) : null, structured = !!(f.marks || f.years || f.numerical || f.source || f.examType || f.repeated);
+  const topics = text ? await searchTopics(text, subjectId, 6) : [];
+  const [pages, qh] = await Promise.all([text && !structured ? searchPages(user, text, { subjectId, limit: 10, vector: v }) : [], text ? searchQuestions(user, text, { ...f, subjectId, limit: 40, vector: v }) : []]);
+  const min = Math.max(.3, (qh[0]?.similarity ?? 0) - .3), ids = qh.filter((h) => !text || h.similarity >= min).map((h) => h.id);
+  let qs = text ? await db.question.findMany({ where: { id: { in: ids } }, include: questionInclude }) : structured ? await db.question.findMany({ where: { resource: canSee(user), reviewStatus: { not: "REJECTED" }, ...(subjectId ? { subjectId } : {}), ...(f.marks ? { marks: f.marks } : {}), ...(f.numerical ? { isNumerical: true } : {}), ...(f.source ? { source: f.source as any } : {}), ...(f.years || f.examType ? { examination: { duplicateOfId: null, ...(f.examType ? { examType: f.examType as any } : {}), ...(f.years ? { OR: f.years.map((y) => ({ academicYear: { contains: y } })) } : {}) } } : { OR: [{ examinationId: null }, { examination: { duplicateOfId: null } }] }) }, include: questionInclude, take: 60 }) : [];
+  if (text) qs.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+  if (f.repeated) { const g = new Map<string, Set<string>>(); for (const q of await db.question.findMany({ where: { clusterId: { not: null }, examination: { duplicateOfId: null }, resource: { visibility: "PUBLIC" } }, select: { clusterId: true, examinationId: true } })) g.set(q.clusterId!, (g.get(q.clusterId!) ?? new Set()).add(q.examinationId!)); qs = qs.filter((q) => q.clusterId && (g.get(q.clusterId)?.size ?? 0) > 1); }
+  const pr = await db.documentPage.findMany({ where: { id: { in: pages.filter((p) => p.similarity >= .25).map((p) => p.id) } }, select: { id: true, number: true, title: true, text: true, version: { select: { resource: { select: { id: true, title: true, category: true, subject: { select: { code: true } } } } } } } });
+  const docs = text ? await db.resource.findMany({ where: { AND: [canSee(user), { title: { contains: text, mode: "insensitive" }, ...(subjectId ? { subjectId } : {}) }] }, select: { id: true, title: true, category: true, subject: { select: { code: true } } }, take: 6 }) : [];
+  return { understood: { ...f, text, subject: subject && { code: subject.code, name: subject.name } }, topics, questions: qs.slice(0, 25).map(slimQuestion), pages: pages.flatMap((h) => { const x = pr.find((y) => y.id === h.id); return x ? [{ pageId: x.id, page: x.number, title: x.title, snippet: x.text.slice(0, 180), resourceId: x.version.resource.id, document: x.version.resource.title, category: x.version.resource.category, code: x.version.resource.subject.code }] : []; }).slice(0, 8), documents: docs };
+});
+route("get", "/search/suggest", { tag: "Search", summary: "Autocomplete for topics and documents", query: z.object({ q: z.string().trim().min(2).max(100), subjectId: z.string().optional() }) }, async ({ user, query }) => ({ topics: await searchTopics(query.q, query.subjectId, 6), documents: await db.resource.findMany({ where: { AND: [canSee(user), { title: { contains: query.q, mode: "insensitive" } }] }, select: { id: true, title: true, category: true }, take: 4 }) }));

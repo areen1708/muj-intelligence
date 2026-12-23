@@ -1,0 +1,653 @@
+{
+ "CSC2201_ETE_2023-24": {
+  "exam": "ETE",
+  "year": "2023-24",
+  "date": "14 May 2024",
+  "duration": 180,
+  "max": 50,
+  "questions": [
+   {
+    "number": "1",
+    "sub": "a",
+    "text": "Explain paging with a neat diagram.",
+    "marks": 5,
+    "topics": [
+     "Paging"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "1",
+    "sub": "b",
+    "text": "Find the number of page faults using FIFO page replacement for the reference string 7, 0, 1, 2, 0, 3, 0, 4, 2, 3 with 3 frames.",
+    "marks": 3,
+    "topics": [
+     "Page replacement policies"
+    ],
+    "type": "Numerical",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "1",
+    "sub": "c",
+    "text": "Define thrashing.",
+    "marks": 2,
+    "topics": [
+     "Thrashing"
+    ],
+    "type": "Definition",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "2",
+    "sub": "a",
+    "text": "Processes P1, P2 and P3 arrive at time 0 with burst times 24, 3 and 3 ms. Calculate the average waiting time using FCFS scheduling.",
+    "marks": 6,
+    "topics": [
+     "Scheduling algorithms"
+    ],
+    "type": "Numerical",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "2",
+    "sub": "b",
+    "text": "What is a critical section? State the conditions that a solution must satisfy.",
+    "marks": 4,
+    "topics": [
+     "Critical section problem"
+    ],
+    "type": "Definition",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "3",
+    "sub": null,
+    "text": "Explain the Banker's algorithm for deadlock avoidance with an example.",
+    "marks": 10,
+    "topics": [
+     "Methods for handling deadlock"
+    ],
+    "type": "Theory",
+    "group": "g3",
+    "option": "A",
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "4",
+    "sub": null,
+    "text": "Compare paging and segmentation.",
+    "marks": 10,
+    "topics": [
+     "Paging",
+     "Segmentation"
+    ],
+    "type": "Comparison",
+    "group": "g3",
+    "option": "B",
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "5",
+    "sub": "a",
+    "text": "Explain contiguous, linked and indexed file allocation methods.",
+    "marks": 6,
+    "topics": [
+     "Allocation methods"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "5",
+    "sub": "b",
+    "text": "What are system calls?",
+    "marks": 4,
+    "topics": [
+     "System calls"
+    ],
+    "type": "Definition",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "6",
+    "sub": null,
+    "text": "Write a program to solve the producer consumer problem using semaphores.",
+    "marks": 10,
+    "topics": [
+     "Classical problems of synchronization",
+     "Semaphores"
+    ],
+    "type": "Programming",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   }
+  ]
+ },
+ "CSC2201_ETE_2024-25": {
+  "exam": "ETE",
+  "year": "2024-25",
+  "date": "09 May 2025",
+  "duration": 180,
+  "max": 50,
+  "questions": [
+   {
+    "number": "1",
+    "sub": "a",
+    "text": "Describe the paging scheme and show how a logical address is translated into a physical address.",
+    "marks": 6,
+    "topics": [
+     "Paging"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": "CO3",
+    "bl": "L2",
+    "context": null
+   },
+   {
+    "number": "1",
+    "sub": "b",
+    "text": "A system has 4 frames. Calculate the number of page faults for the reference string 1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5 using LRU page replacement.",
+    "marks": 4,
+    "topics": [
+     "Page replacement policies"
+    ],
+    "type": "Numerical",
+    "group": null,
+    "option": null,
+    "co": "CO3",
+    "bl": "L3",
+    "context": null
+   },
+   {
+    "number": "2",
+    "sub": "a",
+    "text": "Four processes arrive at time 0 with burst times 6, 8, 7 and 3 ms. Find the average waiting time using SJF scheduling.",
+    "marks": 6,
+    "topics": [
+     "Scheduling algorithms"
+    ],
+    "type": "Numerical",
+    "group": null,
+    "option": null,
+    "co": "CO2",
+    "bl": "L3",
+    "context": null
+   },
+   {
+    "number": "2",
+    "sub": "b",
+    "text": "Explain Peterson's solution to the critical section problem.",
+    "marks": 4,
+    "topics": [
+     "Peterson solution"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": "CO2",
+    "bl": "L2",
+    "context": null
+   },
+   {
+    "number": "3",
+    "sub": "a",
+    "text": "Discuss deadlock prevention and deadlock avoidance techniques.",
+    "marks": 6,
+    "topics": [
+     "Methods for handling deadlock"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": "CO2",
+    "bl": "L2",
+    "context": null
+   },
+   {
+    "number": "3",
+    "sub": "b",
+    "text": "The disk queue is 98, 183, 37, 122, 14, 124, 65, 67 and the head is at 53. Calculate the total head movement using SSTF.",
+    "marks": 4,
+    "topics": [
+     "Disk scheduling algorithms"
+    ],
+    "type": "Numerical",
+    "group": null,
+    "option": null,
+    "co": "CO4",
+    "bl": "L3",
+    "context": null
+   },
+   {
+    "number": "4",
+    "sub": "a",
+    "text": "Differentiate between a process and a thread.",
+    "marks": 5,
+    "topics": [
+     "Process concept",
+     "Multithreading"
+    ],
+    "type": "Comparison",
+    "group": null,
+    "option": null,
+    "co": "CO2",
+    "bl": "L4",
+    "context": null
+   },
+   {
+    "number": "4",
+    "sub": "b",
+    "text": "Explain the various file allocation methods with their advantages.",
+    "marks": 5,
+    "topics": [
+     "Allocation methods"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": "CO4",
+    "bl": "L2",
+    "context": null
+   },
+   {
+    "number": "5",
+    "sub": "a",
+    "text": "Explain the dining philosophers problem and give a solution using semaphores.",
+    "marks": 6,
+    "topics": [
+     "Classical problems of synchronization",
+     "Semaphores"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": "CO2",
+    "bl": "L2",
+    "context": null
+   },
+   {
+    "number": "5",
+    "sub": "b",
+    "text": "Explain demand paging and the steps in handling a page fault.",
+    "marks": 4,
+    "topics": [
+     "Demand paging"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": "CO3",
+    "bl": "L2",
+    "context": null
+   }
+  ]
+ },
+ "CSC2201_MTE_2024-25": {
+  "exam": "MTE",
+  "year": "2024-25",
+  "date": "04 March 2025",
+  "duration": 90,
+  "max": 30,
+  "questions": [
+   {
+    "number": "1",
+    "sub": null,
+    "text": "What is an operating system? List its services.",
+    "marks": 4,
+    "topics": [
+     "Operating system services"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "2",
+    "sub": null,
+    "text": "Draw the process state diagram and explain each state.",
+    "marks": 6,
+    "topics": [
+     "Process concept"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "3",
+    "sub": null,
+    "text": "Processes arrive at time 0 with burst times 10, 5 and 8 ms. Calculate the average waiting time using Round Robin with time quantum 4 ms.",
+    "marks": 6,
+    "topics": [
+     "Scheduling algorithms"
+    ],
+    "type": "Numerical",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "4",
+    "sub": null,
+    "text": "Explain any three multithreaded models.",
+    "marks": 6,
+    "topics": [
+     "Multithreaded models"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "5",
+    "sub": null,
+    "text": "Explain message passing and shared memory for inter-process communication.",
+    "marks": 4,
+    "topics": [
+     "Inter-process communication"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "6",
+    "sub": null,
+    "text": "What is a semaphore? Explain its operations.",
+    "marks": 4,
+    "topics": [
+     "Semaphores"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   }
+  ]
+ },
+ "CSC2201_MAKEUP_2022-23_scanned": {
+  "exam": "MAKEUP",
+  "year": "2022-23",
+  "date": "20 June 2023",
+  "duration": 180,
+  "max": 40,
+  "questions": [
+   {
+    "number": "1",
+    "sub": null,
+    "text": "Explain the paging technique of memory management.",
+    "marks": 5,
+    "topics": [
+     "Paging"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "2",
+    "sub": null,
+    "text": "Explain segmentation with an example.",
+    "marks": 5,
+    "topics": [
+     "Segmentation"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "3",
+    "sub": null,
+    "text": "A logical address space has 64 pages of 1024 bytes each mapped onto 32 frames. Calculate the number of bits in the logical address.",
+    "marks": 10,
+    "topics": [
+     "Paging"
+    ],
+    "type": "Numerical",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "4",
+    "sub": null,
+    "text": "What is deadlock? Explain the four necessary conditions.",
+    "marks": 10,
+    "topics": [
+     "Deadlock"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "5",
+    "sub": null,
+    "text": "Explain FCFS, SCAN and C-SCAN disk scheduling algorithms.",
+    "marks": 10,
+    "topics": [
+     "Disk scheduling algorithms"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   }
+  ]
+ },
+ "CSC2201_Assignment_2": {
+  "file": "CSC2201_Assignment_2",
+  "questions": [
+   {
+    "number": "1",
+    "sub": null,
+    "text": "Find the number of page faults using FIFO page replacement for the reference string 2, 3, 2, 1, 5, 2, 4, 5, 3, 2 with 3 frames.",
+    "marks": null,
+    "topics": [
+     "Page replacement policies"
+    ],
+    "type": "Numerical",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "2",
+    "sub": null,
+    "text": "Explain paging with a neat diagram.",
+    "marks": null,
+    "topics": [
+     "Paging"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "3",
+    "sub": null,
+    "text": "Compare paging and segmentation.",
+    "marks": null,
+    "topics": [
+     "Paging",
+     "Segmentation"
+    ],
+    "type": "Comparison",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "4",
+    "sub": null,
+    "text": "What is swapping? Why is it used?",
+    "marks": null,
+    "topics": [
+     "Swapping"
+    ],
+    "type": "Definition",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "5",
+    "sub": null,
+    "text": "Explain first fit, best fit and worst fit allocation strategies.",
+    "marks": null,
+    "topics": [
+     "Contiguous memory allocation"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   }
+  ]
+ },
+ "CSC2201_Tutorial_3": {
+  "file": "CSC2201_Tutorial_3",
+  "questions": [
+   {
+    "number": "1",
+    "sub": null,
+    "text": "Processes arrive at time 0 with burst times 5, 9 and 4 ms. Calculate the average waiting time using FCFS scheduling.",
+    "marks": null,
+    "topics": [
+     "Scheduling algorithms"
+    ],
+    "type": "Numerical",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "2",
+    "sub": null,
+    "text": "The disk queue is 55, 58, 39, 18, 90, 160, 150, 38, 184 and the head is at 100. Calculate the total head movement using SSTF.",
+    "marks": null,
+    "topics": [
+     "Disk scheduling algorithms"
+    ],
+    "type": "Numerical",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "3",
+    "sub": null,
+    "text": "Describe the Banker's algorithm used for deadlock avoidance.",
+    "marks": null,
+    "topics": [
+     "Methods for handling deadlock"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   },
+   {
+    "number": "4",
+    "sub": null,
+    "text": "Explain the free space management techniques.",
+    "marks": null,
+    "topics": [
+     "Free space management"
+    ],
+    "type": "Theory",
+    "group": null,
+    "option": null,
+    "co": null,
+    "bl": null,
+    "context": null
+   }
+  ]
+ }
+}

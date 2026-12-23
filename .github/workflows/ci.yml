@@ -1,0 +1,47 @@
+name: CI
+on: { push: { branches: [main] }, pull_request: {} }
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      db:
+        image: pgvector/pgvector:pg17
+        env: { POSTGRES_USER: muj, POSTGRES_PASSWORD: muj, POSTGRES_DB: muj_test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U muj" --health-interval 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://muj:muj@localhost:5432/muj_test
+      EMBEDDING_MODEL_DIR: ${{ github.workspace }}/models/all-MiniLM-L6-v2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: services/ai/requirements.txt }
+      - uses: actions/cache@v4
+        with: { path: models, key: minilm-v1 }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr libreoffice-impress libreoffice-writer fonts-dejavu fonts-liberation
+      - run: npm ci
+      - run: python -m venv services/ai/.venv && services/ai/.venv/bin/pip install -r services/ai/requirements.txt && bash infrastructure/scripts/fetch-models.sh
+      - run: npm run db:generate && npm run db:migrate
+      - run: npm run typecheck
+      - run: npm run test:ai && npm run test:web
+      - run: npm run build -w @muj/web
+      - run: |
+          npm run dev:ai & 
+          for i in $(seq 30); do curl -fs localhost:8000/health && break; sleep 1; done
+          npm run test:api
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: test-results, path: test-results }
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f infrastructure/docker/api.Dockerfile .
+      - run: docker build -f infrastructure/docker/ai.Dockerfile .

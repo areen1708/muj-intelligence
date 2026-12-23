@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+.git
+.env
+storage
+backups
+test-results
+playwright-report
+packages/database/src/generated
+apps/web/public/pdfjs

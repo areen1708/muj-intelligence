@@ -1,0 +1,29 @@
+{
+  "name": "muj-intelligence",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": ["apps/*", "packages/*"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "setup": "bash infrastructure/scripts/setup.sh",
+    "dev": "concurrently -k -n ai,api,web -c magenta,blue,green \"npm run dev:ai\" \"npm run dev:api\" \"npm run dev:web\"",
+    "dev:ai": "bash infrastructure/scripts/run-ai.sh",
+    "dev:api": "npm run dev -w @muj/api",
+    "dev:web": "npm run dev -w @muj/web",
+    "db:generate": "npm run generate -w @muj/database",
+    "db:migrate": "npm run migrate -w @muj/database",
+    "db:seed": "npm run seed -w @muj/api",
+    "demo": "npm run demo -w @muj/api --",
+    "fixtures": "services/ai/.venv/bin/python tests/fixtures/generate.py",
+    "build": "npm run build -w @muj/api && npm run build -w @muj/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test:ai && npm run test:api && npm run test:web",
+    "test:ai": "cd services/ai && .venv/bin/python -m pytest -q",
+    "test:api": "npm test -w @muj/api",
+    "test:web": "npm test -w @muj/web",
+    "test:e2e": "playwright test -c tests/e2e/playwright.config.ts --trace off",
+    "evaluate": "services/ai/.venv/bin/python tests/evaluation/run.py"
+  },
+  "devDependencies": { "concurrently": "^9.2.0", "typescript": "~5.9.0", "@playwright/test": "1.63.0", "tsx": "^4.20.0", "@types/node": "^22.0.0" }
+}

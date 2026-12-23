@@ -1,0 +1,29 @@
+@import "tailwindcss";
+@import "@fontsource-variable/hanken-grotesk";
+@custom-variant dark (&:where(.dark, .dark *));
+:root { color-scheme: light; --bg: #fff; --side: #f6f6f5; --raise: #fff; --mute: #f1f1f0; --line: #e3e3e1; --ink: #17191c; --sub: #5d6167; --acc: #0b6e6a; --acc-soft: #e2f1ef; --on-acc: #fff; --bad: #b3261e; --good: #0b7a24; --bar: #257de0;
+  --t1: #d5322f; --t2: #dd6412; --t3: #b98200; --t4: #257de0; --t5: #7a7f86; --t0: #6a4ce2; }
+.dark { color-scheme: dark; --bg: #151617; --side: #1b1c1d; --raise: #1f2022; --mute: #28292b; --line: #343638; --ink: #ececec; --sub: #a3a7ad; --acc: #5cc4bb; --acc-soft: #173431; --on-acc: #0d1716; --bad: #ff8a80; --good: #58c26a; --bar: #338ced;
+  --t1: #f26a66; --t2: #ee8a45; --t3: #dcae2f; --t4: #5fa8f5; --t5: #9aa0a8; --t0: #a597f3; }
+@theme inline { --font-sans: "Hanken Grotesk Variable", ui-sans-serif, system-ui, sans-serif; --color-bg: var(--bg); --color-side: var(--side); --color-raise: var(--raise); --color-mute: var(--mute); --color-line: var(--line); --color-ink: var(--ink); --color-sub: var(--sub); --color-acc: var(--acc); --color-acc-soft: var(--acc-soft); --color-on-acc: var(--on-acc); --color-bad: var(--bad); --color-good: var(--good); --color-bar: var(--bar); }
+@layer base {
+  * { border-color: var(--line); min-width: 0; }
+  body { background: var(--bg); color: var(--ink); font-size: 15px; line-height: 1.5; }
+  h1 { font-size: 1.5rem; font-weight: 650; letter-spacing: -.015em; line-height: 1.2; } h2 { font-size: 1.05rem; font-weight: 650; } h3 { font-weight: 600; }
+  button, [role="button"], select { cursor: pointer; } button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+}
+.num { font-variant-numeric: tabular-nums; }
+.md > * + * { margin-top: .7em; } .md ul { list-style: disc; padding-left: 1.25em; } .md ol { list-style: decimal; padding-left: 1.4em; } .md li + li { margin-top: .25em; } .md h1 { font-size: 1.35rem; } .md h2 { margin-top: 1.4em; } .md h3 { margin-top: 1.2em; }
+.md code { background: var(--mute); padding: .1em .35em; border-radius: 4px; font-size: .88em; overflow-wrap: anywhere; } .md pre { overflow-x: auto; background: var(--mute); padding: .8em; border-radius: 6px; } .md pre code { padding: 0; }
+.md table { display: block; overflow-x: auto; border-collapse: collapse; font-size: .92em; } .md th, .md td { border-bottom: 1px solid var(--line); padding: .4em .7em; text-align: left; } .md th { font-weight: 600; } .md a { color: var(--acc); text-decoration: underline; } .katex-display { overflow-x: auto; overflow-y: hidden; }
+/* pdf.js text layer: invisible, selectable text exactly over the canvas */
+.textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; } .textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); } .textLayer .markedContent { display: contents; }
+.textLayer ::selection { background: rgb(20 120 255 / .3); } .textLayer[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); } .textLayer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); } .textLayer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
+/* Lecture marks. Slides are light in both themes, so these use the light tier colours on purpose. */
+.mark { position: absolute; z-index: 3; background: transparent; border-bottom: 3px solid var(--c); padding-bottom: 2px; mix-blend-mode: multiply; transition: background .12s; } .mark:hover, .mark[data-on="true"] { background: color-mix(in srgb, var(--c) 24%, transparent); }
+.mark.DIRECT { border-bottom-style: double; border-bottom-width: 5px; background: color-mix(in srgb, var(--c) 13%, transparent); } .mark.SUPPORTING { border-bottom-style: dashed; border-bottom-width: 2px; } .mark.FOUND { border-bottom-style: dotted; }
+.mark.box { border: 2px dashed var(--c); border-radius: 4px; background: transparent; }
+.paper { --t1: #d5322f; --t2: #dd6412; --t3: #b98200; --t4: #257de0; --t5: #7a7f86; --t0: #6a4ce2; }

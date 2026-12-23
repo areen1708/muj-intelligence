@@ -1,0 +1,71 @@
+{
+  "university": { "shortName": "MUJ", "name": "Manipal University Jaipur" },
+  "degree": "B.Tech",
+  "branch": { "code": "CSE", "name": "Computer Science and Engineering" },
+  "semester": { "number": 4, "yearOfStudy": 2, "label": "Semester 4" },
+  "curriculum": { "name": "2025-26 onwards", "startYear": 2025 },
+  "verification": {
+    "checkedOn": "2026-12-23",
+    "scheme": "https://jaipur.manipal.edu/fosta/img/programs/cse/Scheme_2025_updated.pdf",
+    "syllabus": "https://jaipur.manipal.edu/fosta/img/programs/cse/B.Tech-Syllabus–2025-Onwards.pdf",
+    "previousScheme": "https://jaipur.manipal.edu/fosta/img/programs/cse/Curriculum_2023.pdf",
+    "note": "Course list and credits: Scheme 2025-26. Course codes and topics: B.Tech Syllabus 2025 Onwards, pages 16-20. previousCodes: Semester 4 of the 2023 scheme, matched by course title. Module grouping follows the headings in the syllabus; module numbers are only their order, because MUJ does not print numbers."
+  },
+  "subjects": [
+    { "code": "CSC2201", "name": "Operating Systems", "kind": "THEORY", "ltp": "3-1-0", "credits": 4, "confirmed": true, "previousCodes": ["CSE2202"], "modules": [
+      ["Introduction", "Definition of operating systems; Single and multi-processor systems; Operating system services; System commands and system calls; Interrupt; System boot; Operating system structure; Types of operating systems"],
+      ["Process and Thread", "Process concept; Inter-process communication (IPC): UNIX pipes; Multithreading: Multithreaded models, Programs using PThread; Process scheduling concepts: Scheduling criteria, Scheduling algorithms"],
+      ["Synchronization", "Critical section problem; Peterson solution; Synchronization hardware; Semaphores; Monitors; Classical problems of synchronization; Deadlock: Methods for handling deadlock"],
+      ["Memory Management", "Address binding; Swapping; Contiguous memory allocation; Paging; Segmentation; Demand paging; Page replacement policies; Allocation of frames; Thrashing"],
+      ["File System Interface and Implementation", "File concept; Access methods; Directory and disk structure; File system mounting; File system structure and implementation; Allocation methods; Free space management; Disk scheduling algorithms; Disk management; Swap space management"],
+      ["Case Studies", "Linux; Android"]
+    ] },
+    { "code": "CSC2202", "name": "Design and Analysis of Algorithms", "kind": "THEORY", "ltp": "3-1-0", "credits": 4, "confirmed": true, "previousCodes": ["CSE2201"], "modules": [
+      ["Greedy Strategy", "Introduction to greedy strategy; Knapsack problem; Job sequencing with deadlines; Huffman coding; Union and find operation; Minimum cost spanning tree algorithms: Prim's algorithm, Kruskal's algorithm; Optimal merge patterns; Dijkstra's algorithm"],
+      ["Dynamic Programming", "Introduction to dynamic programming; Bellman and Ford algorithm; Floyd-Warshall's algorithm; Optimal binary search trees; 0/1 knapsack problem; Travelling salesman problem; Longest common subsequence; Matrix chain multiplication; Edit distance"],
+      ["Backtracking", "Introduction to backtracking; N-Queens problem; Graph colouring; Hamiltonian cycles"],
+      ["Branch and Bound", "Introduction to branch and bound; FIFO and LC branch and bound; 0/1 knapsack using branch and bound; Travelling salesman using branch and bound"],
+      ["String Matching", "Naive string matching; Rabin Karp algorithm; Knuth-Morris-Pratt algorithm"],
+      ["Complexity Classes", "P, NP, NP complete and NP-hard problems; Cook's theorem; Polynomial time reductions; Satisfiability; Randomized, probabilistic and approximation algorithms"]
+    ] },
+    { "code": "CSC2203", "name": "Computer Networks", "kind": "THEORY", "ltp": "3-1-0", "credits": 4, "confirmed": true, "previousCodes": [], "modules": [
+      ["Introduction to Computer Networking Concepts", "Layered architectures; OSI reference model; TCP/IP protocol suite"],
+      ["Physical Layer", "Basics of communications; Physical topology; Physical media: Copper cables, Optical fiber, Wireless media"],
+      ["Data Link Layer", "Framing; Error control; Automatic Repeat Request (ARQ): Stop-and-Wait, Go-back-N, Selective Repeat; Media access protocol"],
+      ["Network Layer", "Network addressing; Subnetting; IPv4 header; IPv6 header; Routing protocols: Distance-vector routing, Link-state routing; Interior and exterior gateway protocol; ICMP; NAT; ARP and RARP"],
+      ["Transport Layer", "UDP; TCP: TCP connection establishment and termination, Sliding window, Flow control, Congestion control"],
+      ["Application Layer", "DNS; SMTP; SNMP; FTP; HTTP"]
+    ] },
+    { "code": "CSC2204", "name": "Artificial Intelligence", "kind": "THEORY", "ltp": "3-0-1", "credits": 4, "confirmed": true, "previousCodes": [], "modules": [
+      ["Foundations of Artificial Intelligence", "History and evolution of AI; Definition and characteristics of AI; Symbolic vs. sub-symbolic AI; Intelligent agents: Structure of agents, Types of agents, PEAS representation, Problem-solving agents"],
+      ["Problem-Solving and Search Techniques", "Problem formulation; Uninformed search strategies: Breadth first search (BFS), Depth first search (DFS), Uniform cost search; Informed search strategies: Greedy best first search, A* algorithm; Constraint Satisfaction Problems (CSP); Adversarial search: Minimax, Alpha-Beta pruning"],
+      ["Knowledge Representation and Reasoning", "Propositional logic and inference; First Order Logic (FOL); Unification; Rule-based systems; Forward and backward chaining; Ontologies; Semantic networks; Frames; Planning algorithms: STRIPS, GraphPlan"],
+      ["Probabilistic Graphical Models", "Bayesian networks; Markov Random Fields; Factor graphs; Belief propagation; Variable elimination"],
+      ["Applications", "Real-world applications of AI"]
+    ] },
+    { "code": "LLC2211", "name": "Technical Report Writing", "kind": "THEORY", "ltp": "2-0-0", "credits": 2, "confirmed": true, "previousCodes": [], "modules": [
+      ["Introduction to Technical Writing", "Definition of technical writing; Fundamentals of effective writing; General vs. technical writing"],
+      ["The Art of Condensation", "Precis writing; Resume and CV; Statement of purpose; Professional social media profiling; Email and letter writing"],
+      ["Report Writing", "Types of reports; Prewriting; Making an outline; Review of literature; Methods of data collection; Data analysis"],
+      ["Report Structure and Layout", "Prefatory parts; Main text; Supplementary parts"],
+      ["Drafting", "Rough draft; Editing and proofreading; Citation and referencing; Plagiarism; Final draft"]
+    ] },
+    { "code": "CSC2230", "name": "Design and Analysis of Algorithms Lab", "kind": "LAB", "ltp": "0-0-2", "credits": 1, "confirmed": true, "previousCodes": ["CSE2231"], "modules": [
+      ["Greedy Strategy", "Knapsack problem; Job sequencing with deadlines; Huffman coding; Minimum cost spanning tree algorithms: Prim's algorithm, Kruskal's algorithm; Optimal merge patterns; Dijkstra's algorithm"],
+      ["Dynamic Programming", "Bellman and Ford algorithm; Floyd-Warshall's algorithm; 0/1 knapsack problem; Travelling salesman problem; Longest common subsequence"],
+      ["Backtracking", "N-Queens problem; Graph colouring"],
+      ["Branch and Bound", "0/1 knapsack using branch and bound; Travelling salesman using branch and bound"],
+      ["String Matching", "Rabin Karp algorithm; Knuth-Morris-Pratt algorithm"]
+    ] },
+    { "code": "CSC2231", "name": "Computer Networks Lab", "kind": "LAB", "ltp": "0-0-2", "credits": 1, "confirmed": true, "previousCodes": [], "modules": [
+      ["Lab topics", "Network simulator; Measures of network performance: Throughput, Delay, Jitter; ARP; IP forwarding; Spanning tree protocol; TCP connection management; TCP congestion control algorithms; Routing Information Protocol (RIP); Open Shortest Path First (OSPF); Basic networking commands; VLAN operation; IP addressing and NAT"]
+    ] },
+    { "code": "CSC2232", "name": "Operating Systems Lab", "kind": "LAB", "ltp": "0-0-2", "credits": 1, "confirmed": true, "previousCodes": ["CSE2232"], "modules": [
+      ["Basic Linux commands", "Linux commands; Wild cards; Redirection; Background processing; Command substitution; Sub shells; Shell programming"],
+      ["System Calls", "File and process system calls; I/O redirection; IPC using pipe and signals"],
+      ["PThread API", "Multithreaded programs; Synchronization programs using PThreads and semaphores"],
+      ["Other lab topics", "CPU scheduling; Deadlock; Memory management"]
+    ] },
+    { "code": "CSCXXXX", "name": "Project Based Learning - 1", "kind": "PROJECT", "ltp": null, "credits": 3, "confirmed": false, "previousCodes": [], "modules": [] }
+  ]
+}

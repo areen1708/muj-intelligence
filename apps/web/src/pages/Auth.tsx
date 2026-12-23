@@ -1,0 +1,17 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { api, setSession } from "../lib/api.ts";
+import { Button, Field, Input, useTitle } from "../components/ui.tsx";
+export function Auth() {
+  const c = useQueryClient(), nav = useNavigate(), [reg, setReg] = useState(false), [err, setErr] = useState(""), [busy, setBusy] = useState(false); useTitle(reg ? "Create account" : "Sign in");
+  return <main className="grid min-h-dvh place-items-center p-5"><form className="w-full max-w-sm space-y-4" onSubmit={async (e) => { e.preventDefault(); setErr(""); setBusy(true); const f = Object.fromEntries(new FormData(e.currentTarget)); try { const u = await api.post(`/auth/${reg ? "register" : "login"}`, f); setSession(c, u); if (location.pathname === "/login") nav("/"); } catch (x: any) { setErr(x.message); } finally { setBusy(false); } }}>
+    <div className="space-y-1.5 pb-2"><img src="/icon.svg" alt="" className="mb-4 size-9" /><h1>{reg ? "Create your account" : "Sign in to MUJ Intelligence"}</h1><p className="text-sm text-sub">Exam preparation for B.Tech CSE, Semester 4. An independent student project, not run by MUJ.</p></div>
+    {reg && <Field label="Name"><Input name="name" autoComplete="name" required maxLength={80} /></Field>}
+    <Field label="Email"><Input name="email" type="email" autoComplete="email" required /></Field>
+    <Field label="Password" hint={reg ? "At least 10 characters" : undefined}><Input name="password" type="password" autoComplete={reg ? "new-password" : "current-password"} minLength={reg ? 10 : undefined} required /></Field>
+    {err && <p role="alert" className="text-sm text-bad">{err}</p>}
+    <Button type="submit" kind="primary" className="w-full" busy={busy}>{reg ? "Create account" : "Sign in"}</Button>
+    <p className="text-center text-sm text-sub">{reg ? "Already registered?" : "New here?"} <button type="button" className="font-medium text-ink underline underline-offset-3" onClick={() => { setReg(!reg); setErr(""); }}>{reg ? "Sign in" : "Create an account"}</button></p>
+  </form></main>;
+}

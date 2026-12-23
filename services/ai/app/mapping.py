@@ -5,6 +5,7 @@ position can never be invented. Passing mentions are downgraded: see `_phrase_ki
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 
 import numpy as np
@@ -18,6 +19,12 @@ W = dict(cos=.45, bm25=.2, title=.35)
 
 def _page_text(p):
     return f"{p['title'] or ''}. {p['text']} {p.get('notes') or ''}"
+
+
+def is_outline(p) -> bool:
+    """A chapter's opening list names topics without explaining any, so it is never the page to study."""
+    body = [len(b["text"].split()) for b in p["blocks"] if b["kind"] not in ("title", "heading", "image") and b["text"].strip()]
+    return bool(re.match(r"\s*((chapter|unit|module|lecture)\s*\d+\s*[:.\-–]|outline\b|contents\b|agenda\b|(chapter )?objectives\b)", p["title"] or "", re.I)) and (not body or sorted(body)[len(body) // 2] <= 6)
 
 
 def map_document(pages: list[dict], topics: list[dict], questions: list[dict]) -> dict:
@@ -62,6 +69,8 @@ def map_document(pages: list[dict], topics: list[dict], questions: list[dict]) -
                                      rects=line_rects(ws), score=round(min(1, .5 * sim + (.5 if k == "STRONG" else .25)), 4)))
             if best is None:
                 continue
+            if is_outline(p):
+                best = "RELATED"
             page_topics.append(dict(pageId=p["id"], topicId=tid, kind=best, score=round(sim, 4)))
             if best == "STRONG" and in_title:
                 strong_on[pi].add(tid)
@@ -83,6 +92,8 @@ def map_document(pages: list[dict], topics: list[dict], questions: list[dict]) -
             rel = raw / (raw.max() or 1)
             qt = set(q.get("topicIds") or [])
             for pi, p in enumerate(usable):
+                if is_outline(p):
+                    continue
                 title = 1.0 if qt & title_hits[pi] else 0.0
                 body = any(x["pageId"] == p["id"] and x["topicId"] in qt and x["kind"] == "STRONG" for x in page_topics) if not title else True
                 s = float(W["cos"] * max(0, cos[qi, pi]) + W["bm25"] * rel[pi] + W["title"] * (title or (.5 if body else 0)))

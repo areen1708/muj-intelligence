@@ -222,3 +222,11 @@ def test_marks_each_result_of_a_multi_part_numerical():
     assert e("FCFS = 640, SSTF = 236, C-SCAN = 382") == 10 and 0 < e("FCFS = 640, SSTF = 230, C-SCAN = 380") < 6
     assert e("Pages = 2^20 = 1048576 and frames = 262144", "Pages: 2^20 = 1,048,576; Frames: 2^18 = 262,144") == 10
     assert e("Unsafe = x, no = y", "System: safe state, sequence P1 → P3 → P0") < 5
+
+
+def test_chapter_outline_is_not_a_page_to_study():
+    from app.mapping import is_outline
+    page = lambda title, *t: dict(title=title, blocks=[dict(kind="bullet", text=x) for x in t])
+    assert is_outline(page("Chapter 7: Deadlocks", "System Model", "Deadlock Prevention", "Deadlock Avoidance"))
+    assert not is_outline(page("Chapter 7: Deadlocks", "A deadlock is a state in which every process of a set waits for another one"))
+    assert not is_outline(page("Deadlock Prevention", "Mutual exclusion", "Hold and wait"))

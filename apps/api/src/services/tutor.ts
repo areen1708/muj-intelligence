@@ -34,29 +34,38 @@ export async function gather(u: AuthUser, a: Ask) {
 
   const hits = await searchPages(u, query, { subjectId: a.subjectId, limit: 30, vector });
   const pages = await db.documentPage.findMany({ where: { id: { in: hits.map((h) => h.id) } }, include: pageInclude });
-  if (ids.size) pages.push(...await db.documentPage.findMany({ where: { id: { notIn: pages.map((p) => p.id) }, topicMappings: { some: { topicId: { in: [...ids] }, kind: "STRONG" } }, version: { currentOf: { is: { subjectId: a.subjectId, ...canSee(u) } } } }, include: pageInclude, take: 6 }));
+  if (ids.size) pages.push(...await db.documentPage.findMany({ where: { id: { notIn: pages.map((p) => p.id) }, topicMappings: { some: { topicId: { in: [...ids] }, kind: "STRONG" } }, version: { currentOf: { is: { subjectId: a.subjectId, ...canSee(u) } } } }, include: pageInclude, take: 60 }));
   const openPage = a.resourceId && a.page ? await db.documentPage.findFirst({ where: { number: a.page, version: { currentOf: { is: { id: a.resourceId, ...canSee(u) } } } }, include: pageInclude }) : null;
   if (openPage && !pages.some((p) => p.id === openPage.id)) pages.push(openPage);
   const mapped = focus ? new Map((await db.questionPageMapping.findMany({ where: { questionId: focus.id, status: { not: "REJECTED" } } })).map((m) => [m.pageId, m.score])) : new Map<string, number>();
 
-  const ranked = pages.filter((p) => !["PYQ", "ASSIGNMENT", "TUTORIAL"].includes(p.version.resource.category)).map((p) => {
+  const about = topics.filter((t) => ids.has(t.id)).map((t) => ({ id: t.id, terms: [t.name, ...t.aliases] })), named = about.filter((t) => t.terms.some((x) => query.toLowerCase().includes(x.toLowerCase().replace(/s$/, ""))));
+  const own = new Set((focus?.text ?? a.message).toLowerCase().match(/[a-z]{4,}/g)?.filter((w) => !/^(what|explain|describe|define|write|with|between|difference|differentiate|compare|discuss|suitable|example|short|note|briefly|from|this|that|your|does|about)$/.test(w)).map((w) => w.slice(0, 6)) ?? []);
+  const words = (p: { title: string | null; text: string }) => { const t = `${p.title ?? ""} ${p.text}`.toLowerCase(); return own.size ? [...own].filter((w) => t.includes(w)).length / own.size : 0; };
+  const outline = (p: { title: string | null; blocks: { kind: string; text: string }[] }) => { const n = p.blocks.filter((b) => !["title", "heading", "image"].includes(b.kind)).map((b) => b.text.split(/\s+/).length).sort((x, y) => x - y); return (n[n.length >> 1] ?? 0) <= 6 && /^(chapter|unit|module|lecture)\s*\d+\s*[:.-]|^(outline|contents|agenda|objectives|chapter objectives)\b/i.test(p.title ?? ""); };
+  const ranked = pages.filter((p) => !outline(p) || p.id === openPage?.id).filter((p) => !["PYQ", "ASSIGNMENT", "TUTORIAL"].includes(p.version.resource.category)).map((p) => {
     const h = hits.find((x) => x.id === p.id), tm = p.topicMappings.filter((t) => ids.has(t.topicId));
-    const s = (h?.similarity ?? 0) + (h ? h.score * 5 : 0) + (tm.some((t) => t.kind === "STRONG") ? .45 : tm.length ? .1 : 0) + (mapped.get(p.id) ?? 0) * .6 + (p.id === openPage?.id ? 2 : 0) - (p.version.resource.category === "HANDOUT" ? .35 : 0);
+    const s = (h?.similarity ?? 0) + (h ? h.score * 5 : 0) + (tm.some((t) => t.kind === "STRONG") ? .45 : tm.length ? .1 : 0) + (mapped.get(p.id) ?? 0) * .6 + words(p) * .4 + (p.id === openPage?.id ? 2 : 0) - (p.version.resource.category === "HANDOUT" ? .35 : 0);
     return { p, s, rel: h?.similarity ?? 0, onTopic: tm.some((t) => t.kind === "STRONG") || mapped.has(p.id) || p.id === openPage?.id };
   }).filter((x) => x.onTopic || x.rel >= .42).sort((x, y) => y.s - x.s);
-  const scored = ranked.slice(0, 5), swap = (x: (typeof ranked)[number], at: number) => { if (scored.includes(x)) return; scored.splice(at, 0, x); if (scored.length > 6) scored.pop(); };
+  const scored = ranked.slice(0, 5), swap = (x: (typeof ranked)[number], at: number) => { if (scored.includes(x)) return; scored.splice(at, 0, x); if (scored.length > 7) scored.pop(); };
   // One idea often runs over several slides with the same title; the answer needs all of them.
-  const top = scored[0], bare = (t?: string | null) => (t ?? "").toLowerCase().replace(/\(?cont\S*\)?/g, "").replace(/\W+/g, " ").trim();
-  if (top && bare(top.p.title)) for (const n of [1, 2]) {
+  const bare = (t?: string | null) => (t ?? "").toLowerCase().replace(/\(?cont\S*\)?/g, "").replace(/\W+/g, " ").trim();
+  for (const top of scored.slice(0, 2)) if (bare(top.p.title)) for (const n of [1, 2]) {
     const page = await db.documentPage.findFirst({ where: { versionId: top.p.versionId, number: top.p.number + n }, include: pageInclude }); if (!page || bare(page.title) !== bare(top.p.title)) break;
-    swap(ranked.find((x) => x.p.id === page.id) ?? { p: page, s: 0, rel: 0, onTopic: true }, n);
+    swap(ranked.find((x) => x.p.id === page.id) ?? { p: page, s: 0, rel: 0, onTopic: true }, scored.indexOf(top) + n);
   }
   // A page that defines the term belongs in the evidence even when another page matches the wording better.
-  const terms = topics.filter((t) => ids.has(t.id)).flatMap((t) => [t.name, ...t.aliases]).filter((t) => query.toLowerCase().includes(t.toLowerCase().replace(/s$/, "")));
-  const defined = ranked.find((x) => x.p.blocks.some((b) => defines(b.correctedText ?? b.text, terms))); if (defined) swap(defined, 1);
+  // "Difference between paging and segmentation" needs one such page for each.
+  const terms = named.flatMap((t) => t.terms.filter((x) => query.toLowerCase().includes(x.toLowerCase().replace(/s$/, ""))));
+  for (const t of named.slice(0, 3)) {
+    const mine = t.terms.filter((x) => terms.includes(x)), page = ranked.find((x) => x.p.blocks.some((b) => defines(b.correctedText ?? b.text, mine))) ?? (named.length > 1 ? ranked.filter((x) => mine.some((y) => bare(x.p.title) === bare(y))).sort((x, y) => x.p.number - y.p.number)[0] : undefined); if (page) swap(page, 0);
+  }
 
   const qh = (await searchQuestions(u, query, { subjectId: a.subjectId, limit: 12, vector })).filter((h) => h.similarity >= .5 || ids.size);
-  const related = await db.question.findMany({ where: { resource: canSee(u), reviewStatus: { not: "REJECTED" }, id: { not: focus?.id }, ...(ids.size ? { topics: { some: { topicId: { in: [...ids] } } }, subjectId: a.subjectId } : { id: { in: qh.map((h) => h.id) } }), OR: [{ examinationId: null }, { examination: { duplicateOfId: null } }] }, include: { resource: true, examination: true }, take: 12, orderBy: { examination: { academicYear: "desc" } } });
+  const related = await db.question.findMany({ where: { resource: canSee(u), reviewStatus: { not: "REJECTED" }, id: { not: focus?.id }, OR: [{ confidence: { gte: .85 } }, { reviewStatus: "APPROVED" }], ...(ids.size ? { topics: { some: { topicId: { in: [...ids] } } }, subjectId: a.subjectId } : { id: { in: qh.map((h) => h.id) } }), AND: [{ OR: [{ examinationId: null }, { examination: { duplicateOfId: null } }] }] }, include: { resource: true, examination: true }, take: 60, orderBy: { examination: { academicYear: "desc" } } });
+  const near = new Map(qh.map((h, i) => [h.id, i])), numeric = /numerical|calculate|find|compute|solve/i.test(a.message); // closest wording first, then theory before numericals unless asked
+  related.sort((x, y) => (numeric ? 0 : Number(x.isNumerical) - Number(y.isNumerical)) || (near.get(x.id) ?? 99) - (near.get(y.id) ?? 99));
 
   const sources: Source[] = [];
   const add = (s: Omit<Source, "marker">) => sources.push({ ...s, marker: sources.length + 1 });
@@ -113,25 +122,29 @@ export function extractive(a: Ask, g: { sources: Source[]; topicNames: string[];
   const L = P[a.language], out: string[] = [], lec = g.sources.filter((s) => s.kind === "LECTURE" || s.kind === "HANDOUT" || s.kind === "SOLUTION"), qs = g.sources.filter((s) => s.kind === "QUESTION" && (!g.focus || s.marker !== 1));
   const lines = (s: Source, p: string) => s.text.split("\n").filter((l) => l.startsWith(p)).map((l) => l.slice(2));
   // An outline slide ("Paging / Segmentation / Demand Paging") names topics without explaining them, so its bullets are not an explanation.
-  const says = (s: Source) => lines(s, "- ").filter((x) => x.split(/\s+/).length >= 4), teaches = (s: Source) => says(s).length > 0 || lines(s, "$ ").length > 0;
+  const says = (s: Source) => lines(s, "- ").filter((x) => x.split(/\s+/).length >= 4 && !/^(ex|example)\b.{0,3}[:.]/i.test(x)), teaches = (s: Source) => says(s).length > 0 || lines(s, "$ ").length > 0;
   if (computed.length) out.push(...computed);
   const worked = solve(g.focus?.text ?? "") ?? solve(a.message);
   const conceptual = !computed.length || g.focus;
   if (conceptual && (lec.length || worked)) {
     out.push(L.intro(g.topicNames.slice(0, 2).join(" & ") || lec[0]?.title || "this question"));
     if (g.focus) out.push(`**${L.q}:** ${g.focus.text} [1]`);
-    const limit = a.mode === "revision" || a.mode === "definition" ? 1 : 3, rich = lec.filter(teaches), use = (rich.length ? rich : lec).slice(0, limit), text = (s: Source) => (rich.length ? says(s) : lines(s, "- "));
-    const d = lec.flatMap((s) => says(s).map((x) => ({ x, s }))).find(({ x }) => defines(x, g.terms ?? [])), first = d ?? (use[0] && text(use[0])[0] ? { x: text(use[0])[0], s: use[0] } : null); if (first) out.push(`**${L.def}:** ${first.x} [${first.s.marker}]`);
+    const limit = a.mode === "revision" || a.mode === "definition" ? 1 : worked ? 2 : g.focus || a.mode === "exam" || a.mode === "detailed" ? 5 : 3, rich = lec.filter(teaches), use = (rich.length ? rich : lec).slice(0, limit), text = (s: Source) => (rich.length ? says(s) : lines(s, "- "));
+    if (worked) out.push(`**${L.steps}** (${worked.solver}, computed)`, worked.steps.map((s, i) => `${i + 1}. ${s}`).join("\n"), `**Answer: ${worked.answer}**`);
+    const flow = [...use].sort((x, y) => (x.resourceId === y.resourceId ? x.page - y.page : use.indexOf(x) - use.indexOf(y))), lead = flow.map((s) => ({ x: text(s).find((x) => !/:\s*$/.test(x)), s })).find((y): y is { x: string; s: Source } => !!y.x);
+    const d = lec.flatMap((s) => says(s).map((x) => ({ x, s }))).find(({ x }) => defines(x, g.terms ?? [])), first = d ?? lead; if (first) out.push(`**${L.def}:** ${first.x} [${first.s.marker}]`);
     if (a.mode === "socratic" || a.mode === "quiz" || a.mode === "viva") {
       out.push(`**${L.check}**`, use.flatMap((s) => text(s).slice(0, 2).map((x) => `- ${x.split(/ is | are | means | maps | divides | replaces /)[0].trim()}: explain this in your own words, then compare with the slide. [${s.marker}]`)).join("\n"));
     } else {
-      const pts = use.flatMap((s) => text(s).filter((x) => x !== first?.x).slice(0, 4).map((x) => `- ${x} [${s.marker}]`)); if (pts.length && a.mode !== "definition") out.push(`**${L.points}**`, pts.join("\n"));
-      const fs = use.flatMap((s) => lines(s, "$ ").filter((x) => /[=≤≥<>]|\blog/.test(x) && x.length > 4).slice(0, 4).map((x) => `- \`${x}\` [${s.marker}]`)); if (fs.length) out.push(`**${L.formula}**`, fs.join("\n"));
+      // Points stay under the title of their slide and in lecture order, so the answer reads like the lecture.
+      const groups = new Map<string, string[]>();
+      for (const s of flow) { const h = (s.title ?? "").replace(/\s*\(?cont\S*\)?\s*$/i, "").replace(/\s+/g, " ").trim(), p = text(s).filter((x) => x !== first?.x).slice(0, 4).map((x) => `- ${x} [${s.marker}]`); if (p.length) groups.set(h, [...(groups.get(h) ?? []), ...p]); }
+      if (groups.size && a.mode !== "definition") out.push(`**${L.points}**`, ...[...groups].map(([h, p]) => (h && groups.size > 1 ? `*${h}*\n\n` : "") + p.join("\n")));
+      const fs = use.flatMap((s) => lines(s, "$ ").filter((x) => /\w.*[=≤≥]|\blog/.test(x) && x.length > 4 && !/\d.*=\s*[\d(].*[+\-–×x].*\d|^=|^\w[^=]*=\s*\d+\s*$/.test(x)).slice(0, 4).map((x) => `- \`${x}\` [${s.marker}]`)); if (fs.length) out.push(`**${L.formula}**`, fs.join("\n"));
     }
-    if (worked) out.push(`**${L.steps}** (${worked.solver}, computed)`, worked.steps.map((s, i) => `${i + 1}. ${s}`).join("\n"), `**Answer: ${worked.answer}**`);
     if (["exam", "beginner", "detailed", "revision"].includes(a.mode)) out.push(`**${L.exam}**`, L.tips(g.focus?.marks).map((t) => `- ${t}`).join("\n"));
   }
-  if (qs.length && (conceptual || /question/i.test(a.message)) && a.mode !== "definition") out.push(`**${L.prev}**`, qs.slice(0, /all|saare|sabhi/i.test(a.message) ? 6 : 3).map((s) => `- ${s.text} [${s.marker}]`).join("\n"));
+  if (qs.length && (conceptual || /question/i.test(a.message)) && a.mode !== "definition") out.push(`**${L.prev}**`, qs.slice(0, /all|saare|sabhi/i.test(a.message) ? 6 : 3).map((s) => `- ${s.text.length > 320 ? `${s.text.slice(0, 300).replace(/\s+\S*$/, "")} …` : s.text} [${s.marker}]`).join("\n"));
   if (!out.length) return { text: L.none, supported: false };
   return { text: out.join("\n\n"), supported: true, note: conceptual && lec.length ? L.note : undefined };
 }

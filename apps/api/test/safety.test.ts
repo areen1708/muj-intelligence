@@ -60,3 +60,11 @@ it("tells papers and decks apart by name", async () => {
   expect(paperName("OS 2026 Set 1 - CCE2202 (CCE)", null, "CSC2201")).toBe("CCE2202, Set 1"); expect(paperName("May 2025", "CSC2201", "CSC2201")).toBeNull();
   expect(deckTitle("ch6", [{ title: "Chapter 6:  CPU Scheduling", text: "" }])).toBe("Chapter 6: CPU Scheduling"); expect(deckTitle("ch6", [{ title: "Chapter 7: Deadlocks", text: "" }])).toBeNull(); expect(deckTitle("Deadlock notes", [{ title: "Chapter 7: Deadlocks", text: "" }])).toBeNull();
 });
+
+it("makes cards only from definitions and general formulas", async () => {
+  const { cardFront: f } = await import("../src/services/generate.ts");
+  expect(f("bullet", "Compaction is a technique that gathers all free memory into one block")).toBe("What is meant by: Compaction?");
+  expect(f("bullet", "Mutual exclusion: only one process at a time can use a resource.")).toBe("What is meant by: Mutual exclusion?");
+  expect(f("formula", "Turn Around time = Completion time - Arrival time")).toBe("Formula: Turn Around time");
+  for (const [k, t] of [["formula", "(a) Finish[i] = false"], ["formula", "Step 15) At time =15, P5 continues execution."], ["formula", "int part = 0;"], ["formula", "Average waiting time = (0 + 24 + 27)/3 = 17"], ["bullet", "If there is a free frame, use it for the page that was asked"], ["bullet", "For example, if a process P1 is using some resource R, then P2 must wait"], ["bullet", "The process that is preempted is added to the end of the queue."]]) expect(f(k, t), t).toBeNull();
+});

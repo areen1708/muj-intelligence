@@ -40,7 +40,7 @@
     "Scheduling algorithms": ["Process concept", "Scheduling criteria"], "Inter-process communication": ["Process concept"], "Multithreading": ["Process concept"],
     "Peterson solution": ["Critical section problem"], "Semaphores": ["Critical section problem"], "Synchronization hardware": ["Critical section problem"], "Monitors": ["Semaphores"], "Classical problems of synchronization": ["Semaphores"],
     "Methods for handling deadlock": ["Deadlock"], "Demand paging": ["Paging"], "Page replacement policies": ["Demand paging"], "Allocation of frames": ["Page replacement policies"], "Thrashing": ["Page replacement policies"], "Segmentation": ["Paging"],
-    "Allocation methods": ["File concept"], "Disk scheduling algorithms": ["Directory and disk structure"],
+    "Allocation methods": ["File concept"], 
     "Prim's algorithm": ["Introduction to greedy strategy"], "Kruskal's algorithm": ["Union and find operation"], "0/1 knapsack problem": ["Introduction to dynamic programming"], "Matrix chain multiplication": ["Introduction to dynamic programming"], "Longest common subsequence": ["Introduction to dynamic programming"],
     "N-Queens problem": ["Introduction to backtracking"], "Knuth-Morris-Pratt algorithm": ["Naive string matching"],
     "Subnetting": ["Network addressing"], "Go-back-N": ["Stop-and-Wait"], "Selective Repeat": ["Go-back-N"], "TCP connection establishment and termination": ["TCP"], "Congestion control": ["Sliding window"],

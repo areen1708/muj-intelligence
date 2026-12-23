@@ -56,19 +56,36 @@ export async function makeNotes(u: AuthUser, s: Scope, kind: string) {
 }
 
 const DEF = /^(.{3,60}?)\s+(is|are|means|refers to|groups|divides|overlaps|lets|prevents?)\s+(.{15,})$/i;
+/** A term worth a card: a short noun phrase, not the opening of a sentence, a step of an example or a line of code. */
+export function isTerm(t: string) {
+  const w = t.trim().split(/\s+/);
+  return w.length <= 6 && /^[A-Za-z]/.test(t) && t.length >= 3 && !/[{};="%\[\]<>?→⇒]|->|\(\s*$|,|:/.test(t) && !/^\W*(it|this|that|they|these|those|there|the following|two|three|if|when|whenever|while|for|so|therefore|thus|hence|then|another|other|one|step|example|some|each|every|all|both|we|you|our|your|what|how|why|here|now|in|on|at|by|to|from|with|because|since|after|before|as|only|not|most|many|given|suppose|assume|consider|note|solution|answer|output|input|int|float|char|else|user \d|time)\b/i.test(t)
+    && !/\b(that|which|who|to|and|or|of|the|a|an|by|for|in|on|with|at|is|are|can|may|must|will|has|have)$/i.test(t) && !/\b(is|are|can|may|must|will|has|have|which|that|who)\b/i.test(t) && !/\b[PRTQS](\d+|[ijn])\b|\d{2,}/.test(t) && !/^the (process|operating system|user|system|program|page|head|kernel)(es|s)?$/i.test(t);
+}
+/** Front of a revision card for one line of a lecture, or null when the line is not a definition or a general formula. */
+export function cardFront(kind: string, t: string): string | null {
+  const f = t.match(/^([^=]{3,45}?)\s*=\s*(.+)$/);
+  if (f) return kind === "formula" && isTerm(f[1]) && /[+\-–×x*/÷()]/.test(f[2]) && (f[2].match(/[A-Za-z]{3,}/g) ?? []).length >= 2 && !/[{};"%]|\d\s*[+\-–*×/]\s*\d/.test(f[2]) ? `Formula: ${f[1].trim()}` : null;
+  if (kind === "formula" || kind === "code") return null;
+  const named = t.match(/^([^:–—]{3,45}?)\s*(?::|\s[–—-])\s+(.{25,})$/), said = t.match(/^(.{3,60}?)\s+(is|are|means|refers to)\s+(?!not\b|also\b|then\b|now\b|used\b|said\b|\w+ed by\b)(.{20,})$/i);
+  if (named && isTerm(named[1]) && named[2].split(/\s+/).length >= 5) return `What is meant by: ${named[1].trim()}?`;
+  const term = said?.[1].replace(/^(a|an|the)\s+/i, "").trim(); return said && isTerm(said[1]) && term ? `What is meant by: ${term[0].toUpperCase()}${term.slice(1)}?` : null;
+}
+const CARDS = 60;
 export async function makeCards(u: AuthUser, s: Scope) {
-  const { pages } = await material(u, s), rows: Prisma.FlashcardCreateManyInput[] = [];
+  const { pages } = await material(u, s), score = new Map((await subjectAnalytics(s.subjectId, {} as Filters)).topics.map((t) => [t.topicId, t.score])), had = new Set((await db.flashcard.findMany({ where: { userId: u.id, subjectId: s.subjectId }, select: { front: true } })).map((c) => c.front.toLowerCase())), rows: Prisma.FlashcardCreateManyInput[] = [];
   for (const p of pages) {
-    const citation = { label: pageLabel(p.version.resource, p.version.fileType, p.number), resourceId: p.version.resourceId, page: p.number }, topicId = p.topicMappings[0]?.topicId;
+    const citation = { label: pageLabel(p.version.resource, p.version.fileType, p.number), resourceId: p.version.resourceId, page: p.number }, topicId = [...p.topicMappings].sort((a, b) => (score.get(b.topicId) ?? 0) - (score.get(a.topicId) ?? 0))[0]?.topicId;
     for (const b of p.blocks) {
       const t = clean(b); if (!t || ["title", "heading"].includes(b.kind)) continue;
-      const f = b.kind === "formula" ? t.match(/^([^=]{2,60}?)\s*=\s*(.+)$/) : null, d = !f && t.match(DEF);
-      const front = f ? `Formula: ${f[1].trim()}` : d && !/^(it|this|they|these|there|the following|two)\b/i.test(d[1]) ? `What do you know about: ${d[1].trim()}?` : null;
-      if (front) rows.push({ userId: u.id, subjectId: s.subjectId, topicId, front, back: t, citation, origin: "EXTRACTED" });
+      const front = cardFront(b.kind, t);
+      if (front && !rows.some((r) => r.front.toLowerCase() === front.toLowerCase())) rows.push({ userId: u.id, subjectId: s.subjectId, topicId, front, back: t, citation, origin: "EXTRACTED" });
     }
   }
+  // Most asked topics first and not more than one sitting at a time; asking again brings the next ones.
+  const found = rows.length, fresh = rows.filter((r) => !had.has(r.front.toLowerCase())).sort((a, b) => (score.get(b.topicId ?? "") ?? 0) - (score.get(a.topicId ?? "") ?? 0)).slice(0, CARDS); rows.splice(0, rows.length, ...fresh);
   const { count } = rows.length ? await db.flashcard.createMany({ data: rows, skipDuplicates: true }) : { count: 0 };
-  return { found: rows.length, added: count };
+  return { found, added: count };
 }
 
 /** SM-2 spaced repetition. quality: 0 again, 3 hard, 4 good, 5 easy */

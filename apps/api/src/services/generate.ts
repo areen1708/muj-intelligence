@@ -59,7 +59,7 @@ const DEF = /^(.{3,60}?)\s+(is|are|means|refers to|groups|divides|overlaps|lets|
 /** A term worth a card: a short noun phrase, not the opening of a sentence, a step of an example or a line of code. */
 export function isTerm(t: string) {
   const w = t.trim().split(/\s+/);
-  return w.length <= 6 && /^[A-Za-z]/.test(t) && t.length >= 3 && !/[{};="%\[\]<>?→⇒]|->|\(\s*$|,|:/.test(t) && !/^\W*(it|this|that|they|these|those|there|the following|two|three|if|when|whenever|while|for|so|therefore|thus|hence|then|another|other|one|step|example|some|each|every|all|both|we|you|our|your|what|how|why|here|now|in|on|at|by|to|from|with|because|since|after|before|as|only|not|most|many|given|suppose|assume|consider|note|solution|answer|output|input|int|float|char|else|user \d|time)\b/i.test(t)
+  return w.length <= 6 && /^[A-Za-z]/.test(t) && t.length >= 3 && !/[{};="%\[\]<>?→⇒]|->|\(\s*$|,|:/.test(t) && !/^\W*(it|this|that|they|these|those|there|the following|two|three|if|when|whenever|while|for|so|therefore|thus|hence|then|another|other|one|step|example|some|each|every|all|both|we|you|our|your|what|how|why|here|now|in|on|at|by|to|from|with|because|since|after|before|as|only|not|most|many|given|suppose|assume|consider|note|solution|answer|result|output|input|int|float|char|else|user \d|time)\b/i.test(t)
     && !/\b(that|which|who|to|and|or|of|the|a|an|by|for|in|on|with|at|is|are|can|may|must|will|has|have)$/i.test(t) && !/\b(is|are|can|may|must|will|has|have|which|that|who)\b/i.test(t) && !/\b[PRTQS](\d+|[ijn])\b|\d{2,}/.test(t) && !/^the (process|operating system|user|system|program|page|head|kernel)(es|s)?$/i.test(t);
 }
 /** Front of a revision card for one line of a lecture, or null when the line is not a definition or a general formula. */
@@ -69,7 +69,7 @@ export function cardFront(kind: string, t: string): string | null {
   if (kind === "formula" || kind === "code") return null;
   const named = t.match(/^([^:–—]{3,45}?)\s*(?::|\s[–—-])\s+(.{25,})$/), said = t.match(/^(.{3,60}?)\s+(is|are|means|refers to)\s+(?!not\b|also\b|then\b|now\b|used\b|said\b|\w+ed by\b)(.{20,})$/i);
   if (named && isTerm(named[1]) && named[2].split(/\s+/).length >= 5) return `What is meant by: ${named[1].trim()}?`;
-  const term = said?.[1].replace(/^(a|an|the)\s+/i, "").trim(); return said && isTerm(said[1]) && term ? `What is meant by: ${term[0].toUpperCase()}${term.slice(1)}?` : null;
+  const term = said?.[1].replace(/^(a|an|the)\s+/i, "").trim(); return said && isTerm(said[1]) && term && isTerm(term) ? `What is meant by: ${term[0].toUpperCase()}${term.slice(1)}?` : null;
 }
 const CARDS = 60;
 export async function makeCards(u: AuthUser, s: Scope) {

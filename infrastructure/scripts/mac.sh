@@ -20,9 +20,9 @@ fi
 
 say "1/5  Tools"
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1
-for f in git node@22 python@3.12 postgresql@17 pgvector tesseract; do brew list --formula "$f" >/dev/null 2>&1 || brew install "$f"; done
+for f in git node@22 python@3.12 pgvector tesseract; do brew list --formula "$f" >/dev/null 2>&1 || brew install "$f"; done
 [ -x /Applications/LibreOffice.app/Contents/MacOS/soffice ] || command -v soffice >/dev/null || brew install --cask libreoffice
-P="$(brew --prefix)"; export PATH="$P/opt/node@22/bin:$P/opt/postgresql@17/bin:$P/opt/python@3.12/bin:$PATH"
+P="$(brew --prefix)"; export PATH="$P/opt/node@22/bin:$P/opt/python@3.12/bin:$PATH"
 
 say "2/5  Project"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
@@ -35,6 +35,7 @@ echo "$PWD"; mkdir -p import
 
 say "3/5  Database"
 bash infrastructure/scripts/mac-db.sh
+export PATH="$P/opt/$(bash infrastructure/scripts/mac-db.sh --version)/bin:$PATH"
 
 say "4/5  Dependencies, language model, tables and the official syllabus"
 npm run setup

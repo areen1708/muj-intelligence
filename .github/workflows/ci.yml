@@ -59,7 +59,7 @@ jobs:
           grep -q "5 imported" import.log && grep -q "Operating Systems: 5 documents, 20 questions" import.log
       - name: Tests on Apple Silicon
         run: |
-          export PATH="$(brew --prefix)/opt/node@22/bin:$(brew --prefix)/opt/postgresql@17/bin:$PATH"
+          export PATH="$(brew --prefix)/opt/node@22/bin:$PATH"
           npm run test:ai && npm run test:web && npm run test:api
           npx playwright install chromium && npm run build -w @muj/web && npm run test:e2e
       - uses: actions/upload-artifact@v4

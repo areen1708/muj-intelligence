@@ -466,6 +466,8 @@ model Examination {
   resourceId      String        @unique
   examType        ExamType?
   academicYear    String?
+  /// what tells papers of the same exam apart: the branch's course code and the set
+  paper           String?
   examDate        String?
   durationMinutes Int?
   maxMarks        Float?

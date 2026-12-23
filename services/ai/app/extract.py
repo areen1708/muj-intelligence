@@ -365,7 +365,8 @@ def _page(page, slide, is_deck, short=False, running=frozenset()) -> dict:
             p, q = blocks[-1] if blocks else None, lines[i - 1]["bbox"] if i else None
             cont = bool(p) and not bm and not l["point"] and i != title_idx and p["_i"] == i - 1 and abs(p["_s"] - l["size"]) < .6 \
                 and (p["kind"] != "title" or abs(p["_s"] - l["size"]) < .1) and 0 < l["bbox"][1] - q[1] < 2 * (q[3] - q[1]) and abs(l["bbox"][0] - p["_x"]) < (.3 if p["kind"] == "title" else .05) \
-                and (p["kind"] == "title" or q[2] + ws[0][3] - ws[0][1] + .005 > right_edge(l["bbox"][0]) - .01) and not re.search(r"[;{}]\s*$", p["text"])
+                and (p["kind"] == "title" or q[2] + ws[0][3] - ws[0][1] + .005 > right_edge(l["bbox"][0]) - .01
+                     or t[:1].islower() and q[2] > .75 and len(p["text"].split()) > 4 and not re.search(r"[.:;!?]\s*$", p["text"])) and not re.search(r"[;{}]\s*$", p["text"])
         if cont:
             p = blocks[-1]
             p["text"] += " " + t; p["words"] += ws; p["bbox"] = _union([p["bbox"], l["bbox"]]); p["_y"] = l["bbox"][1]; p["_i"] = i; p["_x"] = l["bbox"][0]

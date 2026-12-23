@@ -55,3 +55,8 @@ describe("search text", () => {
   it.each([["os numericals", { code: "CSC2201", numerical: true }], ["paging 5 marks", { marks: 5 }], ["DAA repeated in 2023 and 2024", { code: "CSC2202", repeated: true, years: ["2023", "2024"] }], ["ETE deadlock tutorial", { examType: "ETE", source: "TUTORIAL" }], ["CSE2202 paging", { code: "CSE2202" }]])("%s", (q, f) => { expect(parseQuery(q).filter).toMatchObject(f); });
   it("fuses rankings", () => { expect(fuse([[{ id: "a" }, { id: "b" }], [{ id: "b" }]])[0].id).toBe("b"); });
 });
+it("tells papers and decks apart by name", async () => {
+  const { deckTitle, paperName } = await import("../src/services/pipeline.ts");
+  expect(paperName("OS 2026 Set 1 - CCE2202 (CCE)", null, "CSC2201")).toBe("CCE2202, Set 1"); expect(paperName("May 2025", "CSC2201", "CSC2201")).toBeNull();
+  expect(deckTitle("ch6", [{ title: "Chapter 6:  CPU Scheduling", text: "" }])).toBe("Chapter 6: CPU Scheduling"); expect(deckTitle("ch6", [{ title: "Chapter 7: Deadlocks", text: "" }])).toBeNull(); expect(deckTitle("Deadlock notes", [{ title: "Chapter 7: Deadlocks", text: "" }])).toBeNull();
+});

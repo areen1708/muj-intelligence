@@ -29,8 +29,8 @@ export const CATEGORY_LABEL: Record<string, string> = {
 /** Categories that get phrase-level annotations. */
 export const LECTURE_CATEGORIES = ["LECTURE_PPT", "LECTURE_PDF", "FACULTY_NOTES", "FORMULA_SHEET", "STUDENT_NOTES", "HANDWRITTEN_NOTES", "REFERENCE"];
 export const EXAM_LABEL: Record<string, string> = { MTE: "MTE", ETE: "ETE", MAKEUP: "Make-up", SUMMER: "Summer", OTHER: "Other" };
-export const examName = (e: { examType?: string | null; academicYear?: string | null }) =>
-  `${e.examType ? EXAM_LABEL[e.examType] : "Exam type unknown"} ${e.academicYear ?? "(year unknown)"}`;
+export const examName = (e: { examType?: string | null; academicYear?: string | null; paper?: string | null }) =>
+  `${e.examType ? EXAM_LABEL[e.examType] : "Exam type unknown"} ${e.academicYear ?? "(year unknown)"}${e.paper ? ` (${e.paper})` : ""}`;
 
 export const SIMILARITY_LABEL: Record<string, string> = {
   EXACT: "Exact repeat", PARAPHRASE: "Reworded repeat", NUMERIC_VARIANT: "Same template, new values", SAME_METHOD: "Same solution method", SAME_CONCEPT: "Same concept",

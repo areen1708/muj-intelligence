@@ -40,7 +40,7 @@ export async function processDocument(versionId: string, stage: Stage) {
   // Only now does the new version replace the old one, so readers never see a half-processed document.
   await db.$transaction([
     db.resourceVersion.update({ where: { id: v.id }, data: { status: warnings.length ? "NEEDS_REVIEW" : "READY", statusDetail: warnings.join("\n") || null, pdfKey, pageCount: out.pageCount, ocrUsed: out.ocrUsed, extractionConfidence: out.confidence } }),
-    db.resource.update({ where: { id: r.id }, data: { currentVersionId: v.id } }),
+    db.resource.update({ where: { id: r.id }, data: { currentVersionId: v.id, title: (LECTURE_CATEGORIES.includes(r.category) && deckTitle(r.title, out.pages)) || r.title } }),
     db.annotation.deleteMany({ where: { version: { resourceId: r.id }, versionId: { not: v.id } } }),
     db.question.deleteMany({ where: { resourceId: r.id, versionId: { not: v.id } } }),
     db.questionPageMapping.deleteMany({ where: { page: { version: { resourceId: r.id }, versionId: { not: v.id } } } }),
@@ -57,7 +57,18 @@ export async function processDocument(versionId: string, stage: Stage) {
   }
 }
 
-async function saveQuestions(versionId: string, r: { id: string; subjectId: string; category: string; examType: any; academicYear: string | null; subject: { code: string; name: string; previousCodes: string[] } }, pages: PPage[]) {
+/** "CCE2202, Set 1": branches sit the same subject under their own code, often in several sets, within one exam season. */
+export function paperName(title: string, printed: string | null | undefined, own: string) {
+  const code = title.match(/\b[A-Z]{2,4}\d{4}\b/)?.[0] ?? printed, set = title.match(/\bset[\s-]*(\d|[A-D])\b/i)?.[1].toUpperCase();
+  return [code !== own ? code : null, set && `Set ${set}`].filter(Boolean).join(", ") || null;
+}
+/** A deck uploaded as "ch6" gets the chapter name from its first slides: "Chapter 6: CPU Scheduling". */
+export function deckTitle(title: string, pages: { title: string | null; text: string }[]) {
+  const m = title.match(/^(?:ch|chap|chapter|lec|lecture|unit|module|week|l)[\s._-]*(\d{1,2})$/i); if (!m) return null;
+  for (const p of pages.slice(0, 2)) { const t = (p.title ?? "").replace(/\s+/g, " ").trim(); if (t.length < 90 && new RegExp(`^(?:chapter|lecture|unit|module|week)\\s*0?${Number(m[1])}\\s*[:.–-]\\s*\\S{3}`, "i").test(t)) return t; }
+  return null;
+}
+async function saveQuestions(versionId: string, r: { id: string; title: string; subjectId: string; category: string; examType: any; academicYear: string | null; subject: { code: string; name: string; previousCodes: string[] } }, pages: PPage[]) {
   const source = SOURCE[r.category];
   if (await db.question.count({ where: { versionId, reviewStatus: "APPROVED" } })) return ["Reviewed questions were kept; text extraction was refreshed only."];
   const p = await ai.parseQuestions(pages, source), m = p.meta, warnings = [...p.warnings];
@@ -73,7 +84,7 @@ async function saveQuestions(versionId: string, r: { id: string; subjectId: stri
     await tx.question.deleteMany({ where: { versionId } });
     let examinationId: string | null = null;
     if (source === "EXAM") {
-      const data = { subjectId: r.subjectId, examType: m.examType ?? r.examType, academicYear: m.academicYear ?? r.academicYear, examDate: m.examDate, durationMinutes: m.durationMinutes, maxMarks: m.maxMarks,
+      const data = { subjectId: r.subjectId, examType: m.examType ?? r.examType, academicYear: m.academicYear ?? r.academicYear, paper: paperName(r.title, m.courseCode, r.subject.code), examDate: m.examDate, durationMinutes: m.durationMinutes, maxMarks: m.maxMarks,
         choiceRules: p.choiceRules, sections: p.sections, extracted: m, warnings: warnings.filter((w) => !(/not found on the paper/.test(w) && ((/type/.test(w) && r.examType) || (/year/.test(w) && r.academicYear)))), duplicateOfId: null, reviewStatus: "AUTO" as const };
       examinationId = (await tx.examination.upsert({ where: { resourceId: r.id }, create: { ...data, resourceId: r.id }, update: data })).id;
     }

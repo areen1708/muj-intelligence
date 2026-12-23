@@ -213,3 +213,12 @@ def test_paragraph_syllabus():
     assert [(m["title"], [(t["name"], [c["name"] for c in t["children"]]) for t in m["topics"]]) for m in r["modules"]] == [
         ("Introduction", [("Definition of operating systems", []), ("System boot", []), ("Types of operating systems", ["Embedded", "Real-time"])]),
         ("Synchronization", [("Semaphores", []), ("Methods for handling deadlock", ["Prevention", "Avoidance", "Recovery"])]), ("Case Studies", [("Linux", []), ("iOS", [])])]
+
+
+def test_marks_each_result_of_a_multi_part_numerical():
+    from app.answers import evaluate
+    want = "FCFS: 640 cylinders; SSTF: 236 cylinders; C-SCAN: 382 cylinders (183 if the return jump is not counted)"
+    e = lambda a, w=want: evaluate("q", a, 10, [], w, "numerical")["score"]
+    assert e("FCFS = 640, SSTF = 236, C-SCAN = 382") == 10 and 0 < e("FCFS = 640, SSTF = 230, C-SCAN = 380") < 6
+    assert e("Pages = 2^20 = 1048576 and frames = 262144", "Pages: 2^20 = 1,048,576; Frames: 2^18 = 262,144") == 10
+    assert e("Unsafe = x, no = y", "System: safe state, sequence P1 → P3 → P0") < 5

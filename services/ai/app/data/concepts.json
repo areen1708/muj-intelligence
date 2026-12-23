@@ -1,7 +1,7 @@
 {
   "_comment": "Curated concept knowledge for MUJ B.Tech CSE Semester 4 subjects. `aliases`: names of the SAME concept. `prerequisites`: learn these first. `quantities`: names of the same asked-for quantity in numericals. Reviewers can add aliases in the admin UI.",
   "aliases": [
-    ["Scheduling algorithms", "CPU scheduling algorithms", "CPU scheduling", "Process scheduling algorithms", "Round Robin", "Shortest Job First", "SJF", "FCFS scheduling", "SRTF", "Priority scheduling"],
+    ["Scheduling algorithms", "CPU scheduling algorithms", "CPU scheduling", "Process scheduling algorithms", "Round Robin", "Shortest Job First", "SJF", "FCFS scheduling", "SRTF", "Priority scheduling", "Priority based scheduling", "Aging", "Starvation"],
     ["Process concept", "Process states", "Process control block", "PCB", "Process state diagram"],
     ["Inter-process communication", "IPC", "Interprocess communication", "Message passing", "Shared memory"],
     ["Multithreading", "Threads", "Multithreaded programming"],

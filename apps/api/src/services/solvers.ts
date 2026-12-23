@@ -1,5 +1,6 @@
 /** Exact solvers for common numerical templates. They read values from the question text, produce worked steps,
  *  and generate fresh variants, so generated practice always has a verified answer. */
+import { solveExam } from "./examsolver.ts";
 export interface Solved { answer: string; steps: string[] }
 export interface Solver { id: string; topicKeys: string[]; name: string; parse(t: string): any | null; solve(p: any): Solved; make(r: () => number): { text: string; params: any } }
 
@@ -128,7 +129,9 @@ export const SOLVERS: Solver[] = [
 ];
 
 export function solve(text: string): (Solved & { solver: string }) | null {
-  for (const s of SOLVERS) { const p = s.parse(text); if (p) return { ...s.solve(p), solver: s.name }; }
+  const exam = solveExam(text); if (exam) return exam;
+  // The exam solver checks that every value is readable; when it declines one of its own topics, nothing else may guess.
+  for (const s of SOLVERS) { if (["Page replacement", "CPU scheduling", "Disk scheduling"].includes(s.name)) continue; const p = s.parse(text); if (p) return { ...s.solve(p), solver: s.name }; }
   return null;
 }
 export function rng(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }

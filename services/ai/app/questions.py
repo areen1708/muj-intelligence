@@ -152,6 +152,8 @@ def metadata(text: str) -> tuple[dict, list[str]]:
     low = text.lower()
     m["examType"] = next((k for k, rx in (("MAKEUP", r"make[\s-]*up|re-?sit|supplementary"), ("SUMMER", r"summer\s*(term|semester|exam)"),
                                           ("MTE", r"mid[\s-]*(term|sem\w*)|\bmte\b|sessional"), ("ETE", r"end[\s-]*(term|sem\w*)|\bete\b")) if re.search(rx, low)), None)
+    if re.search(r"end[\s-]*term\s*/\s*(special\s*)?make", low):  # one paper for both sittings
+        m["examType"] = "ETE"
     d = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?[\s\-/.]*([A-Za-z]{3,9})[\s,\-/.]*(20\d\d)\b", text)
     if d and d.group(2)[:3].lower() in MONTHS:
         m["examDate"] = f"{d.group(3)}-{MONTHS.index(d.group(2)[:3].lower()) + 1:02d}-{int(d.group(1)):02d}"

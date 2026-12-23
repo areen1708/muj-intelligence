@@ -57,11 +57,13 @@ export async function processDocument(versionId: string, stage: Stage) {
   }
 }
 
-async function saveQuestions(versionId: string, r: { id: string; subjectId: string; category: string; examType: any; academicYear: string | null; subject: { code: string; previousCodes: string[] } }, pages: PPage[]) {
+async function saveQuestions(versionId: string, r: { id: string; subjectId: string; category: string; examType: any; academicYear: string | null; subject: { code: string; name: string; previousCodes: string[] } }, pages: PPage[]) {
   const source = SOURCE[r.category];
   if (await db.question.count({ where: { versionId, reviewStatus: "APPROVED" } })) return ["Reviewed questions were kept; text extraction was refreshed only."];
   const p = await ai.parseQuestions(pages, source), m = p.meta, warnings = [...p.warnings];
-  if (m.courseCode && m.courseCode !== r.subject.code && !r.subject.previousCodes.includes(m.courseCode)) warnings.push(`The document prints course code ${m.courseCode} but was uploaded to ${r.subject.code}`);
+  // Other branches sit the same subject under their own code, so a paper that prints the subject's name is in the right place.
+  const named = (pages[0]?.text ?? "").toLowerCase().replace(/\s+/g, " ").includes(r.subject.name.toLowerCase().replace(/s$/, ""));
+  if (m.courseCode && !named && m.courseCode !== r.subject.code && !r.subject.previousCodes.includes(m.courseCode)) warnings.push(`The document prints course code ${m.courseCode} but was uploaded to ${r.subject.code}`);
   if (source === "EXAM") {
     if (m.examType && r.examType && m.examType !== r.examType) warnings.push(`Uploaded as ${r.examType} but the paper says ${m.examType}; the printed value is used`);
     if (m.academicYear && r.academicYear && m.academicYear !== r.academicYear) warnings.push(`Uploaded as ${r.academicYear} but the paper says ${m.academicYear}; the printed value is used`);
@@ -79,7 +81,7 @@ async function saveQuestions(versionId: string, r: { id: string; subjectId: stri
   }, TX);
   const rows = await db.question.findMany({ where: { versionId }, orderBy: { order: "asc" }, select: { id: true } });
   await saveVectors("Question", rows.map((q, i) => ({ id: q.id, vector: vecs[i] })));
-  return warnings;
+  return warnings.filter((w) => !/derived from the exam date/.test(w)); // kept on the paper itself, but nothing to review
 }
 
 /** Merge a handout into the topic tree. Topics missing from the newest handout become legacy, never deleted,
@@ -92,7 +94,7 @@ async function saveSyllabus(subjectId: string, curriculumVersionId: string | nul
     let order = 0;
     for (const m of s.modules) {
       const old = await tx.module.findFirst({ where: { subjectId, title: { equals: m.title, mode: "insensitive" } } });
-      const mod = old ? await tx.module.update({ where: { id: old.id }, data: { legacy: false, curriculumVersionId } }) : await tx.module.create({ data: { subjectId, curriculumVersionId, number: m.number, title: m.title } });
+      const mod = old ? await tx.module.update({ where: { id: old.id }, data: { legacy: false, curriculumVersionId, number: m.number } }) : await tx.module.create({ data: { subjectId, curriculumVersionId, number: m.number, title: m.title } });
       seenM.add(mod.id);
       const put = async (t: PTopic, parentId: string | null) => {
         const data = { name: t.name, moduleId: mod.id, parentId, order: order++, legacy: false, lectures: t.lectures };

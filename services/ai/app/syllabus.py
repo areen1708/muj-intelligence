@@ -48,7 +48,45 @@ def parse_topics(text: str) -> list[dict]:
 
 def _topic(name, children=()):
     n, al = split_topic(name)
-    return dict(name=n[:1].upper() + n[1:], aliases=[dict(alias=a, origin="HANDOUT") for a in al], children=list(children))
+    return dict(name=n if n[1:2].isupper() else n[:1].upper() + n[1:], aliases=[dict(alias=a, origin="HANDOUT") for a in al], children=list(children))
+
+
+HEAD = re.compile(r"(?:^|\s)(?:[A-Z]\s*[.)]\s*)?(?:Detailed\s+)?(?:SYLLABUS|Syllabus)\s*[:\-–]\s*")
+END = re.compile(r"\b(?:Text\s*Books?|References?|Reference\s+Books?|Suggested\s+Readings?|Lecture\s+Plan|Session\s+Plan)\s*[:(]|\b[A-Z]\.\s+Lecture\s+Plan", re.I)
+
+
+def _paragraph(pages) -> list[dict]:
+    """Modules from the one-paragraph syllabus of MUJ hand-outs: "Introduction: a, b; Process and Thread: c, d; ..."."""
+    text = "\n".join(b["text"].strip() for p in pages for b in p["blocks"] if b["text"].strip() and not re.match(r"^\s*Page \d+ of \d+\s*$", b["text"]))
+    for h in HEAD.finditer(text):
+        body = text[h.end():h.end() + 12000]
+        end = END.search(body)
+        body = re.sub(r"\s+", " ", re.sub(r"-\n(?=[a-z])", "-", body[:end.start()] if end else body)).strip(" .")
+        parts = [x.split(":", 1) for x in _list(body, ";")]
+        if end and len(parts) > 1 and sum(len(x) == 2 and len(x[0]) < 80 for x in parts) >= .6 * len(parts):
+            out = []
+            for x in parts:
+                if len(x) == 2:
+                    out.append(dict(number=len(out) + 1, title=x[0].strip(" .-–"), items=_items(x[1])))
+                elif out:
+                    out[-1]["items"] += _items(x[0])
+            return out
+    return []
+
+
+def _items(text: str) -> list[dict]:
+    """Comma-separated topics. "Methods for handling deadlock- prevention, avoidance" and "Types of OS, Embedded, Real-time" open a list of subtopics."""
+    out, open_ = [], False
+    for x in _list(text, ","):
+        x = re.sub(r"\bOS$", "operating systems", re.sub(r"^(?:and|or)\s+", "", x))
+        head = re.match(r"^(.{4,}?)\s*[-–]\s+(.+)$", x)
+        if head:
+            out.append(_topic(head.group(1), [_topic(head.group(2))])); open_ = "lower"
+        elif out and (open_ == "lower" and x[:1].islower() or open_ == "types" and len(x.split()) == 1):
+            out[-1]["children"].append(_topic(x))
+        else:
+            out.append(_topic(x)); open_ = "types" if re.match(r"^(types|kinds) of\b", x, re.I) else False
+    return [t for t in out if 1 < len(t["name"]) < 90]
 
 
 def parse_syllabus(pages: list[dict]) -> dict:
@@ -68,10 +106,12 @@ def parse_syllabus(pages: list[dict]) -> dict:
             cur = None
         elif cur is not None:
             cur["raw"] += " " + ln
+    if not modules:
+        modules = _paragraph(pages)
     seen, out = set(), []
     for m in modules:
         ts = []
-        for t in parse_topics(m.pop("raw")):
+        for t in m.pop("items", None) or parse_topics(m.pop("raw", "")):
             t["children"] = [c for c in t["children"] if not (key(c["name"]) in seen or seen.add(key(c["name"])))]
             if key(t["name"]) not in seen:
                 seen.add(key(t["name"])); ts.append(t)
@@ -86,7 +126,7 @@ def parse_syllabus(pages: list[dict]) -> dict:
                 x["lectures"] = sorted({n for nums, txt in plan if f" {x['key']} " in f" {key(txt)} " for n in nums})
     names = {x["key"]: x["name"] for m in out for t in m["topics"] for x in [t, *t["children"]]}
     deps = [dict(topic=names[key(a)], prerequisite=names[key(b)]) for a, bs in CURATED["prerequisites"].items() for b in bs if key(a) in names and key(b) in names]
-    return dict(modules=out, outcomes=outcomes, dependencies=deps, warnings=[] if out else ["No 'Module N' / 'Unit N' headings were found in this handout"])
+    return dict(modules=out, outcomes=outcomes, dependencies=deps, warnings=[] if out else ["No syllabus was recognised in this handout, so the topic list was left as it is"])
 
 
 def curated_aliases(name: str, have: list[str]) -> list[dict]:

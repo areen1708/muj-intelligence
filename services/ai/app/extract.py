@@ -25,6 +25,9 @@ from . import grid
 OFFICE = {"ppt", "pptx", "doc", "docx"}
 IMAGES = {"png", "jpg", "jpeg"}
 MATH_FONT = re.compile(r"math|symbol|cmmi|cmsy|cmex", re.I)
+GLYPH = re.compile(r"^[\ue000-\uf8ff]+")  # bullet signs of symbol fonts
+SIGNS = {0xf0ae: "→", 0xf0ac: "←", 0xf0ab: "↔", 0xf0de: "⇒", 0xf0db: "⇔", 0xf0b3: "≥", 0xf0a3: "≤", 0xf0b9: "≠", 0xf0b4: "×", 0xf0ce: "∈", 0xf0cd: "⊆", 0xf0cc: "⊂", 0xf0c8: "∪", 0xf0c7: "∩", 0xf0a5: "∞", 0xf0b1: "±"}
+running_key = lambda t: re.sub(r"\d+", "#", re.sub(r"\s+", " ", t)).strip()
 BULLET = re.compile(r"^\s*([•●○▪■◦‣–—\-*·§]|\uf0b7|\uf0a7|o(?=\s))\s*")
 CODE = re.compile(r"(#include\s*<|\bint main\b|\bvoid\s+\w+\(|\bpublic\s+(class|static)\b|;\s*$|^\s*(MOV|ADD|LOAD|STORE|JMP|LDA|STA)\s+\w+)", re.M)
 NUMERIC_HINT = re.compile(r"\b(example|numerical|calculate|find|compute|solve)\b.*\d", re.I | re.S)
@@ -251,12 +254,23 @@ def extract(data: bytes, ext: str, pdf: bytes) -> dict:
         raise ExtractionError("This PDF is password protected. Upload an unprotected copy.")
     slides = pptx_info(data) if ext == "pptx" else None
     is_deck = ext in ("ppt", "pptx") or (doc.page_count and doc[0].rect.width > doc[0].rect.height)
-    pages = [_page(p, slides[i] if slides and i < len(slides) else None, is_deck, doc.page_count <= 12) for i, p in enumerate(doc)]
+    running = _running(doc) if is_deck else frozenset()
+    pages = [_page(p, slides[i] if slides and i < len(slides) else None, is_deck, doc.page_count <= 12, running) for i, p in enumerate(doc)]
     conf = statistics.mean(p["confidence"] for p in pages) if pages else 0
     return dict(pageCount=doc.page_count, pages=pages, ocrUsed=any(p["ocr"] for p in pages), confidence=round(conf, 4))
 
 
-def _page(page, slide, is_deck, short=False) -> dict:
+def _running(doc) -> frozenset:
+    """Footers of a slide deck: the same small line (page numbers aside) at the edge of at least 40% of the slides."""
+    n = Counter()
+    for page in doc:
+        H = page.rect.height
+        n.update({running_key("".join(s["text"] for s in l["spans"])) for b in page.get_text("dict")["blocks"] if b["type"] == 0 for l in b["lines"]
+                  if l["bbox"][1] > .88 * H or l["bbox"][3] < .05 * H})
+    return frozenset(k for k, c in n.items() if k and doc.page_count >= 6 and c >= .4 * doc.page_count)
+
+
+def _page(page, slide, is_deck, short=False, running=frozenset()) -> dict:
     W, H = page.rect.width, page.rect.height
     m = page.rotation_matrix  # PyMuPDF reports text in unrotated space; the viewer shows rotated space
 
@@ -296,21 +310,34 @@ def _page(page, slide, is_deck, short=False) -> dict:
             lines.append(dict(text=" ".join(w[4] for w in ws), words=nw, bbox=_union([w[1:] for w in nw]), size=(ws[0][3] - ws[0][1]),
                               bold=False, math=False, block=k[0], conf=statistics.mean(w[7] for w in ws)))
     else:
+        # Words are matched to lines by position: the two listings number blocks differently on pages with pictures.
+        printed = [(b, l) for b in raw["blocks"] if b["type"] == 0 for l in b["lines"]]
         by_line: dict = {}
         for w in words:
-            by_line.setdefault((w[5], w[6]), []).append([w[4], *norm(w[:4])])
-        for bi, b in enumerate(raw["blocks"]):
-            if b["type"] != 0:
-                continue
-            for li, l in enumerate(b["lines"]):
-                ws = by_line.get((b["number"], li))
+            cx, cy = (w[0] + w[2]) / 2, (w[1] + w[3]) / 2
+            hit = [(abs((l["bbox"][1] + l["bbox"][3]) / 2 - cy), i) for i, (_, l) in enumerate(printed) if l["bbox"][0] - 1 <= cx <= l["bbox"][2] + 1 and l["bbox"][1] - 1 <= cy <= l["bbox"][3] + 1]
+            if hit:
+                by_line.setdefault(min(hit)[1], []).append([w[4], *norm(w[:4])])
+        marker = None  # a bullet sign set on its own, waiting for the text beside it
+        for i, (b, l) in enumerate(printed):
+                ws = by_line.get(i)
                 spans = [s for s in l["spans"] if s["text"].strip()]
-                if not ws or not spans or stamped(l):
+                if not ws or not spans or stamped(l) or running_key("".join(s["text"] for s in l["spans"])) in running:
                     continue
+                sign = GLYPH.match(ws[0][0])
+                if sign:
+                    ws = [[ws[0][0][sign.end():], *ws[0][1:]], *ws[1:]] if sign.end() < len(ws[0][0]) else ws[1:]
+                    spans = [s for s in spans if GLYPH.sub("", s["text"]).strip()]
+                    if not ws or not spans:
+                        marker = norm(l["bbox"]); continue
+                ws = [[w[0].translate(SIGNS), *w[1:]] for w in ws]
+                y0, y1 = min(w[2] for w in ws), max(w[4] for w in ws)
+                point = bool(sign) or bool(marker and marker[1] < y1 and marker[3] > y0 and marker[0] < ws[0][1])
+                marker = None if point else marker
                 big = max(spans, key=lambda s: len(s["text"]))
                 lines.append(dict(text=" ".join(w[0] for w in ws), words=ws, bbox=_union([w[1:] for w in ws]), size=big["size"],
                                   bold=bool(big["flags"] & 16) or "bold" in big["font"].lower(), math=any(MATH_FONT.search(s["font"]) for s in spans),
-                                  block=b["number"], conf=1.0))
+                                  block=b["number"], conf=1.0, point=point))
         if not is_deck and H > W and lines and (g := grid.find(gray(page, grid.DPI), False)):
             rows = grid.rows(g, [w for l in lines for w in l["words"]])
     body = statistics.median([l["size"] for l in lines]) if lines else 10
@@ -318,6 +345,7 @@ def _page(page, slide, is_deck, short=False) -> dict:
     title_idx = _title_index(lines, slide, body, is_deck)
 
     blocks = []
+    right_edge = lambda x0: max((l["bbox"][2] for l in lines if abs(l["bbox"][0] - x0) < .04), default=1)
     for i, l in enumerate(lines):
         t = l["text"]
         bm = BULLET.match(t)
@@ -332,14 +360,20 @@ def _page(page, slide, is_deck, short=False) -> dict:
             and (l["bbox"][1] > blocks[-1]["_y"] + .004)
         if is_deck and cont and blocks[-1]["kind"] == "title" and title_idx != i - 1:
             cont = False
+        if is_deck and not ocr:
+            # A slide line continues the one above when its first word would not have fitted there.
+            p, q = blocks[-1] if blocks else None, lines[i - 1]["bbox"] if i else None
+            cont = bool(p) and not bm and not l["point"] and i != title_idx and p["_i"] == i - 1 and abs(p["_s"] - l["size"]) < .6 \
+                and (p["kind"] != "title" or abs(p["_s"] - l["size"]) < .1) and 0 < l["bbox"][1] - q[1] < 2 * (q[3] - q[1]) and abs(l["bbox"][0] - p["_x"]) < (.3 if p["kind"] == "title" else .05) \
+                and (p["kind"] == "title" or q[2] + ws[0][3] - ws[0][1] + .005 > right_edge(l["bbox"][0]) - .01) and not re.search(r"[;{}]\s*$", p["text"])
         if cont:
             p = blocks[-1]
-            p["text"] += " " + t; p["words"] += ws; p["bbox"] = _union([p["bbox"], l["bbox"]]); p["_y"] = l["bbox"][1]
+            p["text"] += " " + t; p["words"] += ws; p["bbox"] = _union([p["bbox"], l["bbox"]]); p["_y"] = l["bbox"][1]; p["_i"] = i; p["_x"] = l["bbox"][0]
             continue
         kind = "title" if i == title_idx else "heading" if (l["size"] > body * 1.15 or (l["bold"] and len(t) < 90)) and not is_deck \
-            else "bullet" if bm or (is_deck and slide) else "paragraph"
+            else "bullet" if bm or l.get("point") or (is_deck and slide) else "paragraph"
         blocks.append(dict(kind=kind, level=lv.get(t.strip(), 0), text=t, words=list(ws), bbox=_union([w[1:] for w in ws]),
-                           confidence=round(l["conf"], 3), _b=l["block"], _s=l["size"], _y=l["bbox"][1], _math=l["math"]))
+                           confidence=round(l["conf"], 3), _b=l["block"], _s=l["size"], _y=l["bbox"][1], _math=l["math"], _i=i, _x=l["bbox"][0]))
     for b in blocks:
         if b["kind"] in ("bullet", "paragraph") and looks_like_formula(b["text"], b["_math"]):
             b["kind"] = "formula"
@@ -359,7 +393,7 @@ def _page(page, slide, is_deck, short=False) -> dict:
     has_drawing = not tables and _diagram_drawings(page)
     for i, b in enumerate(blocks):
         b["order"] = i
-        for k in ("_b", "_s", "_y", "_math"):
+        for k in ("_b", "_s", "_y", "_math", "_i", "_x"):
             b.pop(k, None)
     text = "\n".join(b["text"] for b in blocks if b["text"])
     title = (slide or {}).get("title") or next((b["text"] for b in blocks if b["kind"] in ("title", "heading")), None)

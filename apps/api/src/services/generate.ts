@@ -93,7 +93,9 @@ export async function makeMock(u: AuthUser, i: { subjectId: string; mode: string
   const like = chronological(b.exams.filter((e) => !i.examType || e.examType === i.examType)), src = like.length ? like : b.exams;
   const total = i.totalMarks ?? median(src.map((e) => e.maxMarks).filter((m): m is number => !!m)) ?? 50;
   const perMark = median(b.allExams.filter((e) => e.durationMinutes && e.maxMarks).map((e) => e.durationMinutes! / e.maxMarks!)) ?? 3;
-  const usable = b.questions.filter((q) => q.marks && full.has(q.id)), out: MQ[] = []; let sum = 0;
+  // Text of a barely readable scan stays out until a reviewer has checked it.
+  const readable = (id: string) => { const f = full.get(id); return !!f && (f.confidence >= .85 || f.reviewStatus === "APPROVED"); };
+  const usable = b.questions.filter((q) => q.marks && readable(q.id)), out: MQ[] = []; let sum = 0;
   if (i.mode === "numerical") {
     const asked = new Set((await db.topic.findMany({ where: { subjectId: i.subjectId, legacy: false, ...(i.moduleId ? { moduleId: i.moduleId } : {}) }, select: { key: true, id: true } })).map((t) => t.key));
     const ids = new Map((await db.topic.findMany({ where: { subjectId: i.subjectId }, select: { key: true, id: true } })).map((t) => [t.key, t.id]));

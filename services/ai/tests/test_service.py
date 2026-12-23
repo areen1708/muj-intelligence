@@ -186,3 +186,30 @@ def test_marks_that_a_scan_hides_are_not_invented():
     r = qp.parse_questions(extract(b, "pdf", b)["pages"])
     q = next(q for q in r["questions"] if q["label"] == "QB1")
     assert q["marks"] == 8 and any("worked out from the printed total" in w for w in r["warnings"])
+
+
+def test_slide_with_picture_keeps_every_line():
+    import pymupdf
+    doc = pymupdf.open()
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 40, 40)); pix.clear_with(180)
+    for n in range(6):
+        p = doc.new_page(width=720, height=540)
+        p.insert_image(pymupdf.Rect(500, 300, 640, 440), pixmap=pix)
+        p.insert_text((200, 60), "Deadlock Characterization", fontsize=32)
+        p.insert_text((90, 130), "Hold and wait: a process holding at least one resource is waiting", fontsize=18)
+        p.insert_text((90, 152), "to acquire resources held by others.", fontsize=18)
+        p.insert_text((90, 190), "Circular wait", fontsize=18)
+        p.insert_text((60, 525), f"Operating System Concepts   7.{n + 1}", fontsize=10)
+    b = doc.tobytes()
+    got = [x["text"] for x in extract(b, "ppt", b)["pages"][2]["blocks"] if x["text"]]
+    assert got == ["Deadlock Characterization", "Hold and wait: a process holding at least one resource is waiting to acquire resources held by others.", "Circular wait"]
+
+
+def test_paragraph_syllabus():
+    from app.syllabus import parse_syllabus
+    text = ("F. Syllabus: Introduction: Definition of operating systems, System boot, Types of OS, Embedded, Real-time; Synchronization: Semaphores, "
+            "Methods for handling deadlock- prevention, avoidance, and recovery; Case Studies: Linux, iOS. Text Books: 1. A. Silberschatz, Operating System Concepts, Wiley, 2018.")
+    r = parse_syllabus([dict(number=1, blocks=[dict(text=text)])])
+    assert [(m["title"], [(t["name"], [c["name"] for c in t["children"]]) for t in m["topics"]]) for m in r["modules"]] == [
+        ("Introduction", [("Definition of operating systems", []), ("System boot", []), ("Types of operating systems", ["Embedded", "Real-time"])]),
+        ("Synchronization", [("Semaphores", []), ("Methods for handling deadlock", ["Prevention", "Avoidance", "Recovery"])]), ("Case Studies", [("Linux", []), ("iOS", [])])]

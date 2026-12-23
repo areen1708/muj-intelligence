@@ -2,7 +2,7 @@ import { Download, FileUp, Trash2, Upload } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CATEGORY_LABEL, EXAM_LABEL, examName, LECTURE_CATEGORIES } from "@muj/shared";
-import { api, LIVE, qs, useGet, usePaged, useSend } from "../lib/api.ts";
+import { api, FRESH, LIVE, qs, useGet, usePaged, useSend } from "../lib/api.ts";
 import { useApp } from "../lib/store.ts";
 import { useSubject, useSubjects } from "../components/Shell.tsx";
 import { QuestionPanel, QuestionRow } from "../components/cards.tsx";
@@ -67,7 +67,7 @@ export function UploadDialog({ subjectId, replace, me, onClose }: { subjectId: s
 export function PyqPage() { const { subject } = useSubject(); useTitle("PYQ Explorer"); return <><PageHead title="PYQ Explorer" sub={subject && `Every past question for ${subject.name}, linked to its original paper.`} />{subject && <QuestionBrowser subjectId={subject.id} source="EXAM" key={subject.id} />}</>; }
 export function QuestionBrowser({ subjectId, source }: { subjectId: string; source?: string }) {
   const [sp, setSp] = useSearchParams(), f = Object.fromEntries(sp), set = (k: string, v: string) => { const n = new URLSearchParams(sp); if (v) n.set(k, v); else n.delete(k); if (k !== "page") n.delete("page"); setSp(n, { replace: true }); };
-  const an = useGet(`/subjects/${subjectId}/analytics`), ts = useGet<any[]>(`/subjects/${subjectId}/topics`), q = usePaged(`/subjects/${subjectId}/questions${qs({ source: source ?? f.source, topicId: f.topicId, examinationId: f.examinationId, examType: f.examType, year: f.year, marks: f.marks, numerical: f.numerical, type: f.type, repeated: f.repeated, unmapped: f.unmapped, page: f.page, pageSize: 25 })}`);
+  const an = useGet(`/subjects/${subjectId}/analytics`, { every: FRESH }), ts = useGet<any[]>(`/subjects/${subjectId}/topics`), q = usePaged(`/subjects/${subjectId}/questions${qs({ source: source ?? f.source, topicId: f.topicId, examinationId: f.examinationId, examType: f.examType, year: f.year, marks: f.marks, numerical: f.numerical, type: f.type, repeated: f.repeated, unmapped: f.unmapped, page: f.page, pageSize: 25 })}`, FRESH);
   const exams = an.data?.exams ?? [], years = [...new Set(exams.map((e: any) => e.academicYear).filter(Boolean))] as string[], active = Object.keys(f).filter((k) => k !== "page").length;
   return <div className="space-y-5">{source === "EXAM" && exams.length > 0 && <div className="flex gap-2 overflow-x-auto pb-1">{exams.map((e: any) => <Link key={e.id} to={`/read/${e.resourceId}`} className="shrink-0 rounded-md border px-3 py-2 text-sm hover:bg-mute"><span className="block font-medium">{e.label}</span><span className="num text-xs text-sub">{e.questions} questions, {e.obtainable} marks</span></Link>)}</div>}
     <div className="flex flex-wrap items-center gap-2">{!source && <Select aria-label="Source" value={f.source ?? ""} onChange={(e) => set("source", e.target.value)} options={[["", "All sources"], ["EXAM", "Past papers"], ["ASSIGNMENT", "Assignments"], ["TUTORIAL", "Tutorials"]]} />}

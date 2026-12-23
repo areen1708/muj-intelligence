@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 import { EXAM_LABEL } from "@muj/shared";
-import { qs, useGet } from "../lib/api.ts";
+import { FRESH, qs, useGet } from "../lib/api.ts";
 import { useApp } from "../lib/store.ts";
 import { useSubject } from "../components/Shell.tsx";
 import { Components, QuestionRow, StateSelect } from "../components/cards.tsx";
@@ -18,7 +18,7 @@ export function Bars({ rows, onPick, unit }: { rows: { key: string; name: string
   return <ul className="space-y-0.5">{rows.map((r) => <li key={r.key}><button type="button" disabled={!onPick} onClick={() => onPick?.(r.key)} title={`${r.name}: ${r.value} ${unit}${r.note ? `, ${r.note}` : ""}`} className="grid w-full grid-cols-[minmax(90px,38%)_1fr] items-center gap-3 rounded px-1 py-1 text-left text-sm enabled:hover:bg-mute disabled:cursor-default"><span className="truncate">{r.name}</span><span className="flex items-center gap-2"><span className="h-3 rounded-r-[4px] bg-bar" style={{ width: `${(r.value / max) * 78}%`, minWidth: r.value ? 3 : 0 }} /><span className="num shrink-0 text-[13px] text-sub">{r.value}</span></span></button></li>)}</ul>;
 }
 export function Intelligence({ subjectId, brief }: { subjectId: string; brief?: boolean }) {
-  const [f, setF] = useState<F>({}), [cell, setCell] = useState<{ title: string; q: string } | null>(null), base = useGet(`/subjects/${subjectId}/analytics`), q = useGet(`/subjects/${subjectId}/analytics${qs(f)}`, { keep: true }), open = useApp((s) => s.open);
+  const [f, setF] = useState<F>({}), [cell, setCell] = useState<{ title: string; q: string } | null>(null), base = useGet(`/subjects/${subjectId}/analytics`), q = useGet(`/subjects/${subjectId}/analytics${qs(f)}`, { keep: true, every: FRESH }), open = useApp((s) => s.open);
   const flt = { examType: f.examTypes }, pick = (title: string, o: object) => setCell({ title, q: `/subjects/${subjectId}/questions${qs({ source: "EXAM", pageSize: 100, ...flt, ...o })}` });
   return <Load q={q}>{(a) => { const s = a.summary, ql = a.quality; if (!s.papers && !Object.values(f).some(Boolean)) return <Empty title="No past papers yet" action={<Link className={btn("primary")} to="/materials">Study Materials</Link>}>Statistics need shared past papers. Reviewers can add them, and you can upload a paper privately and submit it for sharing.</Empty>;
     return <div className="space-y-8">{!brief && <Filters f={f} set={setF} modules={base.data?.modules ?? []} />}

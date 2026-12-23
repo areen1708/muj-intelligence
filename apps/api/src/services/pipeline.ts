@@ -23,7 +23,7 @@ export async function processDocument(versionId: string, stage: Stage) {
   await db.$transaction(async (tx) => {
     await tx.documentPage.deleteMany({ where: { versionId } });
     for (const p of out.pages) {
-      const { blocks, hidden, ...page } = p as PPage & { hidden: boolean };
+      const { blocks, hidden, grid, ...page } = p;
       await tx.documentPage.create({ data: { ...page, versionId, blocks: { createMany: { data: blocks.map((b) => ({ ...b, bbox: b.bbox, words: b.words })) } } } });
     }
   }, TX);

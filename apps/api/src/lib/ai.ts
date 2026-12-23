@@ -7,6 +7,9 @@ export interface PBlock { order: number; kind: string; level: number; text: stri
 export interface PPage {
   number: number; width: number; height: number; rotation: number; title: string | null; text: string; notes: string | null; wordCount: number;
   hasFormula: boolean; hasNumerical: boolean; hasDiagram: boolean; hasTable: boolean; hasCode: boolean; ocr: boolean; confidence: number; blocks: PBlock[];
+  hidden: boolean;
+  /** Rows of a ruled question paper; only used to read its questions, never stored. */
+  grid: object[] | null;
 }
 export interface PQuestion {
   order: number; section: string | null; number: string; sub: string | null; label: string; context: string | null; text: string; marks: number | null; type: string;

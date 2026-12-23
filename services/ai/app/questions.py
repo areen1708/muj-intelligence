@@ -6,6 +6,7 @@ reviewer; nothing is guessed.
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 COURSE = re.compile(r"\b([A-Z]{2,4})\s?-?\s?(\d{4})\b")
 OR = re.compile(r"^\W*(OR|or)\W*$")
@@ -193,8 +194,260 @@ def _sum(expr: str) -> float:
     return total
 
 
+# ───────────── ruled table papers (see grid.py) ─────────────
+LABEL = re.compile(r"Q\s*[.\-]?\s*([A-E])?\s*[.\-]?\s*(\d{1,2})\b", re.I)
+LETTERED = re.compile(r"^\W{0,2}([a-h])\s*[).]\s*", re.I)
+
+
+def _expr(t: str) -> float | None:
+    """Marks as printed: 2, [3], 2+4=6, 4+4+2= 10, 20 (8+12), 2*3=6."""
+    t = re.sub(r"(?<=\d)\s*[xX×]\s*(?=\d)", "*", re.sub(r"\s+", "", t)).strip("[](){}|.,;:_'‘’\"“”")
+    if m := re.search(r"=(\d{1,2}(?:\.5)?)$", t):
+        v = float(m.group(1))
+    elif m := re.match(r"^(\d{1,2})[\[(][\d+*]+$", t):
+        v = float(m.group(1))
+    elif re.fullmatch(r"\d{1,2}(?:\.5)?(?:[+*]\d{1,2}(?:\.5)?)*", t):
+        v = _sum(t)
+    else:
+        return None
+    return v if 0 < v <= 25 else None
+
+
+def _scan_expr(t: str) -> str:
+    """Undo the usual OCR slips in a marks cell: a plus sign is read as 4, 7 or 1 ("4+2" -> "442")."""
+    t = re.sub(r"[^\d+*x=.()\[\]]", "", re.sub(r"(?<=\d)[@OoQ]", "0", t))
+    if m := re.search(r"=(\d)(\d)", t):
+        return "=" + m.group(1) + m.group(2)
+    d = t.strip(".[]()")
+    if re.fullmatch(r"\d{3}|\d{5}|\d{7}", d) and all(c in "471" for c in d[1::2]):
+        return "+".join(d[::2])
+    return re.sub(r"(?<=\d)[47](?=\d(?:\+|$))", "+", d) if "+" in d and re.search(r"\d{3}", d) else d
+
+
+def _cell_marks(lines, ocr=False) -> list[tuple[float, float, int]]:
+    """(marks, height on page, number of terms) for each separate entry in a marks cell; wrapped sums are glued together."""
+    parts = []
+    if ocr:  # stray marks between the printed lines make line breaks unreliable: read the cell as one entry
+        t = _scan_expr("".join(l["text"] for l in lines))
+        lines = [dict(text=t, y=lines[0]["y"])] if t else []
+    for l in lines:
+        t = l["text"].strip()
+        if parts and (re.search(r"[+=*x]\s*$", parts[-1][0]) or re.match(r"^[+=*]", t) or re.match(r"^[\[(]", t) and re.fullmatch(r"\d{1,2}", parts[-1][0]) or parts[-1][0].count("[") > parts[-1][0].count("]")):
+            parts[-1][0] += t
+        else:
+            parts.append([t, l["y"]])
+    out = [(_expr(t), y, len(re.findall(r"\d+(?:\.5)?", t.split("=")[0]))) for t, y in parts]
+    return [p for p in out if p[0]]
+
+
+def _section_marks(t: str) -> tuple[int, float] | None:
+    m = re.search(r"\b(\d{1,2})\s*[*x×]\s*(\d{1,2})\s*=\s*(\d{1,3})", t)
+    if not m and (m := re.search(r"Max\.? Marks\s*(\d{1,2})\s*[*x×]\s*(\d{1,2})\s*[=\-–]", t)):
+        return int(m.group(1)), float(m.group(2))  # the total is misread on a scan
+    return (int(m.group(1)), float(m.group(2))) if m and int(m.group(1)) * int(m.group(2)) == int(m.group(3)) else None
+
+
+def _split_rows(r) -> list[dict]:
+    """On a scan the rule between two questions may be too faint to see; two numbers in one row give it away."""
+    labs = [l for l in r["labels"] if LABEL.search(l["text"]) and "Q" in l["text"].upper()]
+    if len(labs) < 2 or not r["body"]:
+        return [r]
+    out, body = [], sorted(r["body"], key=lambda l: l["y"])
+    cuts = [(a["y"] + b["y"]) / 2 for a, b in zip(labs, labs[1:])]
+    for k, l in enumerate(labs):
+        lo, hi = cuts[k - 1] if k else -1, cuts[k] if k < len(cuts) else 9
+        pick = lambda ls: [x for x in ls if lo <= x["y"] < hi]
+        out.append(dict(r, num=l["text"], labels=[l], body=pick(body), marks=pick(r["marks"]), full=l["text"] + " " + " ".join(x["text"] for x in pick(body)),
+                        rect=[r["rect"][0], max(r["rect"][1], lo), r["rect"][2], min(r["rect"][3], hi)]))
+    return out
+
+
+def _margin_paper(pages) -> dict | None:
+    """Scans of the older layout: numbered questions with lettered parts and marks in the right margin (see grid.margin_rows)."""
+    units, head, n, letter = [], [], 0, ""
+    for p in pages:
+        for r in p.get("grid") or []:
+            body = [l["text"] for l in r["body"] if not NOISE.match(l["text"].strip())]
+            if r["sub"] == "":  # text above the first part on the page
+                if units:
+                    keep = [t for t in body if not re.search(r"UNIVERSITY|Registration|Page \d", t, re.I)]
+                    if keep:
+                        units[-1]["text"] += " " + " ".join(keep); units[-1]["regions"].append(dict(page=p["number"], rect=r["rect"]))
+                else:
+                    head += body
+                continue
+            marks = _cell_marks(r["marks"], True)
+            if r["sub"] is None or (r["sub"] == letter and n):  # unreadable letter: these papers use parts a and b
+                r = dict(r, sub="b" if letter == "a" else "a")
+            if r["sub"] == "a" or not n:
+                n = int(r["num"]) if r["num"] and n < int(r["num"]) <= n + 2 else n + 1
+            letter = r["sub"]
+            units.append(dict(number=str(n), sub=letter, section=None, text=" ".join(body), co=None, bl=None, group=None, option=None, context=None, stemMarks=None, page=p["number"],
+                              regions=[dict(page=p["number"], rect=r["rect"])], gap=False, marks=marks[0][0] if marks else None))
+    if len(units) < 3:
+        return None
+    meta, warnings = metadata("\n".join(head))
+    rules = {}
+    if m := ANY.search(" ".join(head)):
+        k = NUMS.get(m.group(1).lower()) or int(m.group(1))
+        if k < n:
+            rules["paper"] = dict(pick=k, evidence=m.group(0))
+            for u in units:
+                u["group"], u["option"] = "paper", u["number"]
+    return dict(meta=meta, units=units, rules=rules, sections=[], warnings=warnings)
+
+
+def _table_paper(pages) -> dict | None:
+    if any(r.get("margin") for p in pages for r in p.get("grid") or []):
+        return _margin_paper(pages)
+    """Questions from the ruled rows of a paper, or None when the paper is not printed as such a table."""
+    if sum(bool(p.get("grid")) for p in pages) * 2 < len(pages):
+        return None
+    qs, sections, last, prefix, section, started = [], [], 0, "", None, False
+    head, each, pending_or = [], {}, False
+    for p in pages:
+        fresh = True  # the first row on a page may continue the last one of the page before
+        for r in [x for g in p.get("grid") or [] for x in (_split_rows(g) if p["ocr"] else [g])]:
+            body = [l for l in r["body"] if not NOISE.match(l["text"].strip())]
+            text = re.sub(r"\s+", " ", " ".join(l["text"] for l in body)).strip(" |")
+            full = re.sub(r"\s+", " ", r["full"]).strip(" |")
+            lab = LABEL.search(re.sub(r"[|_‘’'\"]", " ", r["num"]))
+            sm = re.search(r"\bSECTION\s*[-–:]?\s*([A-E8])\b", full, re.I)
+            if not lab and sm and len(full) < 130 or (sm and not started):
+                section = sm.group(1).upper().replace("8", "B")
+                if not started or section != (sections[-1]["name"] if sections else None):
+                    sections.append(dict(name=section, text=full[sm.start():]))
+                if em := _section_marks(full):
+                    each[section] = em
+                started, prefix, fresh = True, prefix, False
+                if len(body) < 2 or not lab:
+                    continue
+            if not started:
+                head.append(full); continue
+            if not text or re.match(r"^S\.?\s*No", full, re.I) or re.fullmatch(r"\W*(Marks|CO|\s|\W)*", text, re.I):
+                continue
+            if OR.match(text):
+                pending_or = True; continue
+            marks = _cell_marks(r["marks"], p["ocr"])
+            reg = dict(page=p["number"], rect=r["rect"])
+            prev = qs[-1] if qs else None
+            new_section = prev is None or prev["section"] != section
+            if not lab and prev and not new_section and (not marks or (fresh and not prev["marks"])):
+                # the rest of a row that was cut by the page break
+                prev["lines"] += [dict(l, y=l["y"] + p["number"]) for l in body]
+                prev["regions"].append(reg); prev["marks"] = prev["marks"] or marks; prev["co"] = prev["co"] or r["co"]; fresh = False
+                continue
+            if fresh and lab and prev and prev["unlabelled"] and not prev["marks"] and not new_section:
+                prev["lines"] += [dict(l, y=l["y"] + p["number"]) for l in body]; prev["regions"].append(reg); prev["marks"], prev["co"] = marks, r["co"]
+                prev["n"] = int(lab.group(2)); prev["unlabelled"] = False; last = prev["n"]; fresh = False
+                continue
+            if lab and lab.group(1):
+                prefix = lab.group(1).upper()
+            if prefix and new_section:
+                prefix, last = section or prefix, 0
+            n = int(lab.group(2)) if lab else last + 1
+            if p["ocr"] and not (last < n <= last + 3) and not pending_or:
+                n = last + 1  # a misread number on a scan
+            qs.append(dict(n=n, prefix=prefix, section=section, lines=[dict(l, y=l["y"] + p["number"]) for l in body], marks=[(m, y + p["number"], k) for m, y, k in marks],
+                           raw=(_scan_expr if p["ocr"] else str)("".join(l["text"] for l in r["marks"])).split("=")[0], co=r["co"], ocr=p["ocr"], regions=[reg], page=p["number"], unlabelled=not lab, alt=pending_or))
+            last, pending_or, fresh = n, False, False
+    if len(qs) < 3:
+        return None
+    if any(p["ocr"] for p in pages) and sum(bool(q["prefix"]) for q in qs) * 2 > len(qs):
+        for q in qs:  # papers that print "Q A1" do so throughout
+            q["prefix"] = q["prefix"] or q["section"] or ""
+    for name in {q["section"] for q in qs}:
+        grp = [q for q in qs if q["section"] == name]
+        blank = [q for q in grp if not q["marks"]]
+        if each.get(name) and each[name][0] >= len(grp):
+            fill, blank = each[name][1], grp  # printed in the section heading, which settles it
+        else:  # one merged cell such as 5*2=10 beside five questions
+            shared = [_section_marks("".join(l["text"] for l in r["marks"])) for p in pages for r in p.get("grid") or [] if r["marks"]]
+            fill = next((v for k, v in filter(None, shared) if k == len(grp)), None) if len(blank) >= len(grp) - 1 > 0 else None
+            if fill:
+                blank = grp
+        for q in blank if fill else []:
+            q["marks"] = [(fill, 0, 1)]
+    front = re.split(r"\bSECTION\b", pages[0]["text"])[0] if pages else ""
+    meta, warnings = metadata("\n".join(head) + "\n" + front)
+    if any(p["ocr"] for p in pages) and meta["maxMarks"]:
+        warnings += _repair_marks(qs, meta["maxMarks"])
+    units, rules, gid = [], {}, 0
+    for q in qs:
+        text = re.sub(r"\s+", " ", " ".join(l["text"] for l in q["lines"])).strip(" |")
+        if q["ocr"]:
+            q["co"] = re.sub(r"(?<=C[O0])\s*-?\s*[Ss]\b", "5", re.sub(r"\bC+[Oo0Qc]+(?=\s*-?\s*[\dSs]\b)", "CO", q["co"], flags=re.I))
+        co = ", ".join(dict.fromkeys(m.upper().replace(" ", "").replace("-", "").replace("COO", "CO") for m in re.findall(r"C[O0]\s*-?\s*\d|[A-Z]{2,4}\s?\d{4}\.\d", q["co"], re.I))) or None
+        base = dict(number=f"{q['prefix']}{q['n']}", sub=None, section=q["section"], text=text, co=co, bl=None, group=None, option=None, context=None, stemMarks=None,
+                    page=q["page"], regions=q["regions"], gap=False, marks=sum(m[0] for m in q["marks"]) or None)
+        if q["alt"] and units:
+            gid += 1; g = f"or{gid}"; rules[g] = dict(pick=1, evidence="OR")
+            units[-1]["group"], units[-1]["option"], base["group"], base["option"] = g, "A", g, "B"
+        units += _lettered(base, q) if not base["group"] else [base]
+    return dict(meta=meta, units=units, rules=rules, sections=sections, warnings=warnings)
+
+
+def _repair_marks(qs, total) -> list[str]:
+    """Use the printed total to settle marks a scan left unreadable. Applied only when the sum then matches exactly."""
+    got = lambda: sum(m[0] for q in qs for m in q["marks"])
+    name = lambda q: f"Q{q['prefix']}{q['n']}"
+    for sec in {q["section"] for q in qs}:  # short-answer sections give every question the same marks
+        grp = [q for q in qs if q["section"] == sec and q["marks"]]
+        (top, k), = Counter(sum(m[0] for m in q["marks"]) for q in grp).most_common(1) or [(0, 0)]
+        if top <= 3 and k >= 3 and k == len(grp) - 1:
+            for q in grp:
+                q["marks"] = [(top, 0, 1)]
+    if got() == total:
+        return []
+    blank = [q for q in qs if not q["marks"]]
+    if len(blank) == 1 and 0 < total - got() <= 10:
+        blank[0]["marks"] = [(total - got(), 0, 1)]
+        return [f"Marks for {name(blank[0])} were unreadable on the scan; worked out from the printed total"]
+    left = total - got()
+    if len(blank) > 1 and len({q["section"] for q in blank}) == 1 and left > 0 and left % len(blank) == 0 and left / len(blank) <= 5 \
+            and all(b["n"] - a["n"] <= 1 for a, b in zip(qs, qs[1:])):
+        for q in blank:
+            q["marks"] = [(left / len(blank), 0, 1)]
+        return [f"Marks for {', '.join(map(name, blank))} were not readable one by one; the rest of the printed total was shared equally"]
+    if not blank:
+        for q in qs:  # one misread digit in a section where every other question carries the same marks
+            rest = {sum(m[0] for m in o["marks"]) for o in qs if o["section"] == q["section"] and o is not q}
+            if len(rest) == 1 and got() - sum(m[0] for m in q["marks"]) + min(rest) == total:
+                q["marks"] = [(min(rest), 0, 1)]
+                return [f"Marks for {name(q)} were unclear on the scan; read as {min(rest):g} to match the printed total"]
+    return []
+
+
+def _lettered(base, q) -> list[dict]:
+    """Split a cell into (a), (b)... when it starts with (a) and the marks are printed per part; otherwise keep it whole."""
+    starts = []
+    for i, l in enumerate(q["lines"]):
+        m = LETTERED.match(l["text"])
+        if m and ord(m.group(1).lower()) == ord("a") + len(starts) and (not starts or m.group(1).isupper() == starts[0][2].isupper()):
+            starts.append((i, m.end(), m.group(1)))
+    if len(starts) < 2 or starts[0][0] != 0:
+        return [base]
+    if len(q["marks"]) == len(starts):
+        ms = [m[0] for m in q["marks"]]
+    else:
+        raw = q.get("raw") or ""
+        ms = [float(x) for x in re.findall(r"\d+(?:\.5)?", raw)]
+        if len(ms) != len(starts) or sum(ms) != base["marks"]:
+            return [base]
+    out = []
+    for k, (i, cut, letter) in enumerate(starts):
+        end = starts[k + 1][0] if k + 1 < len(starts) else len(q["lines"])
+        ls = q["lines"][i:end]
+        out.append(dict(base, sub=letter.lower(), text=" ".join([ls[0]["text"][cut:]] + [l["text"] for l in ls[1:]]), marks=ms[k]))
+    return out
+
+
 # ───────────── state machine ─────────────
 def parse_questions(pages: list[dict], source: str = "EXAM") -> dict:
+    if source == "EXAM" and (t := _table_paper(pages)):
+        conf = {p["number"]: p["confidence"] for p in pages}
+        qs = [_finish(u, i, conf, source) for i, u in enumerate(t["units"])]
+        return dict(meta=t["meta"], questions=qs, choiceRules=t["rules"], sections=t["sections"], warnings=t["warnings"] + _check_totals(qs, t["rules"], t["meta"]["maxMarks"]))
     lines, table = reading_lines(pages)
     marks_x = next((l["marks_x"] for l in lines if l["kind"] == "header" and l.get("marks_x")), None)
     page_conf = {p["number"]: p["confidence"] for p in pages}
@@ -204,7 +457,8 @@ def parse_questions(pages: list[dict], source: str = "EXAM") -> dict:
     last = 0
     pending_or = False
     gid = 0
-    margin = None
+    margin = group_marks = None
+    answer = False
 
     def close():
         nonlocal cur
@@ -230,6 +484,13 @@ def parse_questions(pages: list[dict], source: str = "EXAM") -> dict:
             sections.append(dict(name=section, text=text)); close(); stem = None
             if am := ANY.search(text):
                 rules[f"s{section}"] = dict(pick=NUMS.get(am.group(1).lower()) or int(am.group(1)), evidence=text)
+            continue
+        # Question banks: "2 MARKS" heads a group of questions, "Ans:" starts a printed answer, which is not part of the question.
+        if source != "EXAM" and (gm := re.fullmatch(r"\W*(\d{1,2})\s*marks?\W*", text, re.I)):
+            group_marks = float(gm.group(1)); close(); stem = None; answer = True
+            continue
+        if source != "EXAM" and units and re.match(r"^\W*(ans(wer)?|sol(ution)?)\s*[:.\-]", text, re.I):
+            answer = True
             continue
         marks = co = bl = None
         # Right-hand table columns: marks / CO / BL
@@ -278,6 +539,9 @@ def parse_questions(pages: list[dict], source: str = "EXAM") -> dict:
             margin = ln["rect"][0] if margin is None else margin
             rest = text[m.end():].strip()
             stem = None; close()
+        if answer and num is None and not re.match(r"^\(?([a-h]|i{1,3}|iv|v)\s*[.)]+\s", rest, re.I):
+            continue
+        answer = False
         s = SUB.match(rest) or (ROMAN.match(rest) if not (cur and cur["sub"] and cur["sub"] in "abcdefgh") else None)
         if s and num is None and not units and not stem:
             s = None
@@ -298,7 +562,7 @@ def parse_questions(pages: list[dict], source: str = "EXAM") -> dict:
                 stem = dict(text=cur["text"], marks=cur["marks"], rule=ANY.search(cur["text"]))
                 units.remove(cur)
                 stem["regions"] = cur["regions"]
-            u = dict(number=str(n), sub=sub, section=section, text=body, marks=marks, co=co, bl=bl, group=None, option=None,
+            u = dict(number=str(n), sub=sub, section=section, text=body, marks=marks if marks is not None or sub else group_marks, co=co, bl=bl, group=None, option=None,
                      context=stem["text"] if stem and stem["text"] else None, stemMarks=stem["marks"] if stem else None, page=ln["page"],
                      regions=[reg], gap=num is not None and last and num not in (last, last + 1))
             if stem and stem.get("rule") and sub:

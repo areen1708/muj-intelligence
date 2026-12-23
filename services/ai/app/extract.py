@@ -12,10 +12,15 @@ import shutil
 import statistics
 import subprocess
 import tempfile
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pymupdf
+from PIL import Image
 from pptx import Presentation
+
+from . import grid
 
 OFFICE = {"ppt", "pptx", "doc", "docx"}
 IMAGES = {"png", "jpg", "jpeg"}
@@ -23,6 +28,10 @@ MATH_FONT = re.compile(r"math|symbol|cmmi|cmsy|cmex", re.I)
 BULLET = re.compile(r"^\s*([•●○▪■◦‣–—\-*·§]|\uf0b7|\uf0a7|o(?=\s))\s*")
 CODE = re.compile(r"(#include\s*<|\bint main\b|\bvoid\s+\w+\(|\bpublic\s+(class|static)\b|;\s*$|^\s*(MOV|ADD|LOAD|STORE|JMP|LDA|STA)\s+\w+)", re.M)
 NUMERIC_HINT = re.compile(r"\b(example|numerical|calculate|find|compute|solve)\b.*\d", re.I | re.S)
+
+
+PROMO = re.compile(r"mujstella\.?\s?in\b|mujstella app", re.I)  # stamped on every page of papers shared by that site
+TRACKING = re.compile(r"[A-Z0-9]{16,}")
 
 
 class ExtractionError(Exception):
@@ -65,26 +74,142 @@ def to_pdf(data: bytes, ext: str) -> bytes:
         return out.read_bytes()
 
 
-def ocr_words(page) -> tuple[list, float]:
-    """Tesseract words as (x0,y0,x1,y1,text,block,line) in displayed-page points, plus mean confidence."""
+def _tesseract(img, dpi: int, psm: int, *extra: str) -> str:
     tess = shutil.which("tesseract")
     if not tess:
         raise ExtractionError("This page is a scan and Tesseract OCR is not installed")
-    dpi = 220
-    png = page.get_pixmap(dpi=dpi, colorspace="gray").tobytes("png")
-    r = subprocess.run([tess, "-", "-", "-l", "eng", "--psm", "3", "--dpi", str(dpi), "tsv"], input=png, capture_output=True, timeout=180,
+    import io
+    b = io.BytesIO(); img.save(b, "PNG")
+    r = subprocess.run([tess, "-", "-", "-l", "eng", "--psm", str(psm), "--dpi", str(dpi), *extra], input=b.getvalue(), capture_output=True, timeout=180,
                        env={**os.environ, "OMP_THREAD_LIMIT": "1"})  # parallel OCR jobs otherwise fight over every core
     if r.returncode:
         raise ExtractionError("OCR failed: " + r.stderr.decode(errors="ignore")[-200:])
+    return r.stdout.decode(errors="ignore")
+
+
+def gray(page, dpi: int) -> Image.Image:
+    p = page.get_pixmap(dpi=dpi, colorspace="gray", alpha=False)
+    return Image.frombytes("L", (p.width, p.height), p.samples)
+
+
+def ocr_words(img, dpi: int, psm: int = 3, *extra: str) -> tuple[list, float]:
+    """Tesseract words as (x0,y0,x1,y1,text,block,line,conf) in points, plus mean confidence."""
     k, words, conf = 72 / dpi, [], []
-    for row in r.stdout.decode("utf8", "ignore").splitlines()[1:]:
+    for row in _tesseract(img, dpi, psm, "-c", "tessedit_create_tsv=1", *extra).splitlines()[1:]:
         c = row.split("\t")
-        if len(c) < 12 or c[0] != "5" or not c[11].strip() or float(c[10]) < 0:
+        if len(c) < 12 or float(c[10]) < 20 or not c[11].strip(" |_~\u2014"):
             continue
         x, y, w, h = (int(v) * k for v in c[6:10])
-        words.append((x, y, x + w, y + h, c[11], int(c[2]) * 100 + int(c[3]), int(c[4]), float(c[10]) / 100))
+        text = re.sub(r"^Q([SIlO])(?=[.):]?$)", lambda m: "Q" + dict(S="5", I="1", l="1", O="0")[m.group(1)], c[11])  # "QS." is Q5
+        words.append((x, y, x + w, y + h, text, int(c[2]) * 100 + int(c[3]), int(c[4]), float(c[10]) / 100))
         conf.append(float(c[10]) / 100)
     return words, (statistics.mean(conf) if conf else 0.0)
+
+
+def _read_cells(img, dpi: int, g: dict, words: list) -> list:
+    """Read a ruled table cell by cell. Whole-page OCR loses short cells and runs neighbouring columns together."""
+    W, H = img.width * 72 / dpi, img.height * 72 / dpi
+    edges = [g["left"], g["sno"], *g["late"], g["right"]]
+    last = len(edges) - 2
+
+    def read(job):
+        n, (y0, y1), c = job
+        x0, x1 = edges[c], edges[c + 1]
+        a, b = round(x0 * img.width) + 7, round(y0 * img.height) + 6
+        cut = img.crop((a, b, max(a + 1, round(x1 * img.width) - 7), max(b + 1, round(y1 * img.height) - 5)))
+        old = [w for w in words if x0 <= (w[0] + w[2]) / 2 / W < x1 and y0 <= (w[1] + w[3]) / 2 / H < y1]
+        if cut.width < 14 or cut.height < 14 or cut.getextrema()[0] > 150:
+            return old
+        pad = Image.new("L", (cut.width + 40, cut.height + 40), 255); pad.paste(cut, (20, 20))
+        only = {0: "QABCDE0123456789", 1: ""}.get(c, "COABDEGIS0123456789.+*x=-,[]()")
+        ws, conf = ocr_words(pad, dpi, 6, *(["-c", "tessedit_char_whitelist=" + only] if only else []))
+        if c == 1 and old and conf < statistics.mean(w[7] for w in old) - .05:
+            return old
+        ink = cut.point(lambda v: 255 * (v < 150)).getbbox() if c != 1 else None
+
+        def close_up():
+            """The cell once more, trimmed to its ink and enlarged, as one string."""
+            one = Image.new("L", (ink[2] - ink[0] + 60, ink[3] - ink[1] + 60), 255); one.paste(cut.crop(ink), (30, 30))
+            got, _ = ocr_words(one.resize((one.width * 3 // 2, one.height * 3 // 2), Image.BICUBIC), dpi, 6 if one.height > one.width else 7, "-c", "tessedit_char_whitelist=" + only)
+            return " ".join(w[4] for w in got)
+
+        def single(text):
+            y = (b + (ink[1] + ink[3]) / 2) * 72 / dpi
+            return [((a + ink[0]) * 72 / dpi, y - 4, (a + ink[2]) * 72 / dpi, y + 4, text, 10 ** 6 + n * 1000, 1, .6)]
+        if ink and not ws and not old and ink[2] - ink[0] > 5 and ink[3] - ink[1] > 12:
+            text = close_up()
+            return single(text) if text else []
+        if ink and c == 2 and len(g["late"]) == 2 and len("".join(w[4] for w in ws)) <= 2:
+            # A lone digit is easily misread: let three readings vote.
+            clean = lambda t: re.sub(r"[^\d+*x=]", "", t)
+            mine = clean("".join(w[4] for w in ws))
+            votes = Counter(filter(None, (mine, clean(close_up()), clean("".join(w[4] for w in old)))))
+            if votes and mine != (win := max(votes, key=lambda k: (votes[k], k == mine))):
+                return single(win)
+        dx, dy = (a - 20) * 72 / dpi, (b - 20) * 72 / dpi
+        return [(w[0] + dx, w[1] + dy, w[2] + dx, w[3] + dy, w[4], 10 ** 6 + n * 1000 + w[5], w[6], w[7]) for w in ws] or old
+    # The heading of a paper is laid out in other columns than the questions, so its rows keep the whole-page reading.
+    head = [(w[1] + w[3]) / 2 / H for w in words if re.fullmatch(r"\W*SECTION\W*A?.*", w[4])]
+    top = min(head) if head and min(head) < .6 and any(re.search(r"UNIVERSITY|Examination|Instructions", w[4]) for w in words) else 0
+    spans = [s for s in zip(g["ys"], g["ys"][1:]) if s[1] > top]
+    if not spans:
+        return words
+    jobs = [(i * 8 + c, s, c) for i, s in enumerate(spans) for c in range(last + 1)]
+    inside = lambda w: g["left"] <= (w[0] + w[2]) / 2 / W < g["right"] and spans[0][0] <= (w[1] + w[3]) / 2 / H < spans[-1][1]
+    with ThreadPoolExecutor(3) as ex:
+        got = list(ex.map(read, jobs))
+    return [w for w in words if not inside(w)] + [w for ws in got for w in ws]
+
+
+MARGIN = re.compile(r"^[\[{(|]?(\d{1,2})[\]})/|]$")
+
+
+def _margin_marks(img, dpi: int, words: list, conf: float) -> tuple[list, float]:
+    """Older papers print marks in the right margin without a ruled table. Read those line by line so marks stay beside their question."""
+    right = .74 * img.width * 72 / dpi
+    lines = Counter((w[5], w[6]) for w in words)
+    alone = sum(bool(re.match(r"^(\d[.)]?)?[a-d]\)$", w[4])) and lines[w[5], w[6]] <= 2 and w[0] < .2 * img.width * 72 / dpi for w in words)
+    if alone < 2 and sum(bool(MARGIN.match(w[4])) and w[0] > right for w in words) < 2:
+        return words, conf
+    words, conf = ocr_words(img, dpi, 4)
+    out = []
+    for w in words:
+        m = MARGIN.match(w[4]) if w[0] > right and not (out and out[-1][4].endswith(",")) else None
+        if m:  # the brackets are often read as 1 or a slash
+            n = m.group(1)
+            w = (*w[:4], f"[{n[1:] if len(n) == 2 and n[0] == '1' and w[4][0] == '1' else n}]", *w[5:])
+        out.append(w)
+    return out, conf
+
+
+def read_scan(page) -> tuple[list, float, list | None]:
+    """OCR one scanned page. Tilted pages are straightened first; the word boxes are mapped back to the page as displayed."""
+    dpi, W, H = 220, page.rect.width, page.rect.height
+    img, angle, shear = grid.straighten(gray(page, dpi))
+    words, conf = ocr_words(img, dpi)
+    g = grid.find(img, True) if H > W else None
+    rows, back = None, grid.restorer(W, H, angle, shear)
+    if g and sum(bool(re.match(r"^\W{0,2}(Q|SECTION)", w[4])) for w in words if w[0] / W < g["sno"] or "SECTION" in w[4]) == 0 \
+            and _margin_marks(img, dpi, words, conf)[0] is not words:
+        g = None  # an older layout with a box around it, not a table of questions
+    if g:
+        words = _read_cells(img, dpi, g, words)
+        conf = statistics.mean(w[7] for w in words) if words else 0.0
+        rows = grid.rows(g, [(w[4], w[0] / W, w[1] / H, w[2] / W, w[3] / H) for w in words],
+                         lambda x, y: (lambda p: (p[0] / W, p[1] / H))(back(x * W, y * H)))
+    else:
+        read = _margin_marks(img, dpi, words, conf)
+        if read[0] is not words:
+            rows = grid.margin_rows([(w[4], w[0] / W, w[1] / H, w[2] / W, w[3] / H) for w in read[0]])
+            if rows:
+                words, conf = read
+    if angle or shear:
+        out = []
+        for w in words:
+            p = [back(x, y) for x in (w[0], w[2]) for y in (w[1], w[3])]
+            out.append((min(q[0] for q in p), min(q[1] for q in p), max(q[0] for q in p), max(q[1] for q in p), *w[4:]))
+        words = out
+    return words, conf, rows
 
 
 def _union(rects):
@@ -126,12 +251,12 @@ def extract(data: bytes, ext: str, pdf: bytes) -> dict:
         raise ExtractionError("This PDF is password protected. Upload an unprotected copy.")
     slides = pptx_info(data) if ext == "pptx" else None
     is_deck = ext in ("ppt", "pptx") or (doc.page_count and doc[0].rect.width > doc[0].rect.height)
-    pages = [_page(p, slides[i] if slides and i < len(slides) else None, is_deck) for i, p in enumerate(doc)]
+    pages = [_page(p, slides[i] if slides and i < len(slides) else None, is_deck, doc.page_count <= 12) for i, p in enumerate(doc)]
     conf = statistics.mean(p["confidence"] for p in pages) if pages else 0
     return dict(pageCount=doc.page_count, pages=pages, ocrUsed=any(p["ocr"] for p in pages), confidence=round(conf, 4))
 
 
-def _page(page, slide, is_deck) -> dict:
+def _page(page, slide, is_deck, short=False) -> dict:
     W, H = page.rect.width, page.rect.height
     m = page.rotation_matrix  # PyMuPDF reports text in unrotated space; the viewer shows rotated space
 
@@ -144,11 +269,25 @@ def _page(page, slide, is_deck) -> dict:
     words = page.get_text("words", flags=pymupdf.TEXTFLAGS_WORDS & ~pymupdf.TEXT_PRESERVE_LIGATURES, sort=False)
     img_rects = [b["bbox"] for b in raw["blocks"] if b["type"] == 1]
     img_area = sum(pymupdf.Rect(r).get_area() for r in img_rects) / max(1, W * H)
-    ocr, conf = False, 1.0
+    ocr, conf, rows = False, 1.0, None
+    flat = lambda d: min(abs(d[0]), abs(d[1])) < .05
+    slanted = [l for b in raw["blocks"] if b["type"] == 0 for l in b["lines"] if not flat(l["dir"])]
+    stamps = Counter("".join(s["text"] for s in l["spans"]).strip() for l in slanted)
+
+    def stamped(l):
+        """Watermarks: slanted text repeated on the page, invisible tracking codes and the sharing site's own footer."""
+        t = "".join(s["text"] for s in l["spans"]).strip()
+        return (not flat(l["dir"]) and stamps[t] > 1) or bool(PROMO.search(t)) or bool(TRACKING.fullmatch(t))
     lines = []  # dict(text, words, bbox, size, bold, math, key)
-    if len("".join(w[4] for w in words)) < 25 and img_area > .3:
+    seen = sum(len(s["text"].strip()) for b in raw["blocks"] if b["type"] == 0 for l in b["lines"] if not stamped(l) for s in l["spans"])
+    scan = seen < 25 and img_area > .3
+    if not scan and short and not is_deck and img_area > .6 and shutil.which("tesseract"):
+        # A photographed paper with a hidden text layer from a phone app: those layers are often garbled, so read the image itself.
+        shown = sum(len(t["chars"]) for t in page.get_texttrace() if t["type"] != 3 and t["opacity"] > .95)
+        scan = shown < 25
+    if scan:
         ocr = True
-        ow, conf = ocr_words(page)
+        ow, conf, rows = read_scan(page)
         groups: dict = {}
         for w in ow:
             groups.setdefault((w[5], w[6]), []).append(w)
@@ -166,12 +305,14 @@ def _page(page, slide, is_deck) -> dict:
             for li, l in enumerate(b["lines"]):
                 ws = by_line.get((b["number"], li))
                 spans = [s for s in l["spans"] if s["text"].strip()]
-                if not ws or not spans:
+                if not ws or not spans or stamped(l):
                     continue
                 big = max(spans, key=lambda s: len(s["text"]))
                 lines.append(dict(text=" ".join(w[0] for w in ws), words=ws, bbox=_union([w[1:] for w in ws]), size=big["size"],
                                   bold=bool(big["flags"] & 16) or "bold" in big["font"].lower(), math=any(MATH_FONT.search(s["font"]) for s in spans),
                                   block=b["number"], conf=1.0))
+        if not is_deck and H > W and lines and (g := grid.find(gray(page, grid.DPI), False)):
+            rows = grid.rows(g, [w for l in lines for w in l["words"]])
     body = statistics.median([l["size"] for l in lines]) if lines else 10
     lv = {t: v for t, v in slide["paras"]} if slide else {}
     title_idx = _title_index(lines, slide, body, is_deck)
@@ -227,7 +368,7 @@ def _page(page, slide, is_deck) -> dict:
                 hasFormula=any(b["kind"] == "formula" for b in blocks), hasNumerical=bool(NUMERIC_HINT.search(text)),
                 hasDiagram=any(b["kind"] == "image" for b in blocks) or has_drawing, hasTable=bool(tables),
                 hasCode=any(b["kind"] == "code" for b in blocks), ocr=ocr, confidence=round(conf, 4),
-                blocks=blocks)
+                blocks=blocks, grid=rows)
 
 
 def _title_index(lines, slide, body, is_deck):

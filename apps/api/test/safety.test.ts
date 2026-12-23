@@ -36,6 +36,15 @@ it.each([
   ["Sem 4/Computer Networks/Previous Year Papers", "scan.pdf", { courseCode: "CSC2203", category: "PYQ" }],
   ["OS Lab", "OS Lab manual.pdf", { courseCode: "CSC2232", category: "LAB_MANUAL" }],
   ["CSC2201/PPTs", "AI in scheduling.pdf", { courseCode: "CSC2201", category: "LECTURE_PDF" }],
+  ["Operating Systems (CSC2201)/OS Lab Module for Lab File", "Assignment 1.docx", { courseCode: "CSC2232", category: "ASSIGNMENT" }],
+  ["Operating Systems (CSC2201)/Course Handout", "OS Lab Manual_updated.pdf", { courseCode: "CSC2232", category: "LAB_MANUAL" }],
+  ["Operating Systems (CSC2201)/Course Handout", "CSE2202_OS_Theory.pdf", { courseCode: "CSE2202", category: "HANDOUT" }],
+  ["Operating Systems (CSC2201)", "OS 2026 Set 1 - CCE2202 (CCE).pdf", { courseCode: "CCE2202", otherCodes: ["CSC2201"], category: "PYQ" }],
+  ["Operating Systems (CSC2201)", "OS May 2025 - AI2202 (AIML).pdf", { courseCode: "CSC2201", category: "PYQ", academicYear: "2024-25" }],
+  ["CSC2201/PYQs/OS MTE QP", "OS_MTE_solns_Sem-4_2024-2025.pdf", { category: "SOLUTION", examType: "MTE", academicYear: "2024-25" }],
+  ["CSC2201/PYQs", "OS_PYQs_ref._list_For_MTE-2026.pdf", { category: "FACULTY_NOTES" }],
+  ["CSC2201/Course PPTs", "ch8 (Memory Management).ppt", { courseCode: "CSC2201", category: "LECTURE_PPT" }],
+  ["CSC2201/Question Bank", "Os_question.docx", { courseCode: "CSC2201", category: "TUTORIAL" }],
   ["", "Chapter 2 what ai can do on cn os.pdf", { courseCode: undefined }],
 ])("subject names in %s/%s", (d, f, m) => { expect(metaOf(d, f)).toMatchObject(m); });
 describe("tutor prompt and citations", () => {

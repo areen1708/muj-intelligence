@@ -125,3 +125,64 @@ def test_service_needs_its_token(monkeypatch):
     from app import main
     c = TestClient(main.app); assert c.get("/health").status_code == 200
     monkeypatch.setattr(main, "TOKEN", "x" * 20); assert c.post("/embed", json={"texts": ["a"]}, headers={"x-service-token": "wrong"}).status_code in (401, 403)
+
+
+# ───────────── ruled question tables, as MUJ prints its papers ─────────────
+def table_paper(rows, scan=False):
+    """A one-page paper drawn with rules: (number, text lines, marks, CO); a section heading is (None, title). Returns PDF bytes."""
+    import pymupdf
+    doc = pymupdf.open(); page = doc.new_page(width=595, height=842)
+    xs = [40, 78, 470, 512, 555]
+    put = lambda x, y, t, size=10: page.insert_text((x, y), t, fontsize=size)
+    put(180, 40, "MANIPAL UNIVERSITY JAIPUR", 12); put(150, 58, "End Term Examination, April 2026"); put(60, 74, "Course Code: CSE2202   Course: Operating Systems   Time: 03 hrs.   Max. Marks: 30")
+    y = 90
+    for r in rows:
+        lines = [r[1]] if r[0] is None else r[1]
+        h = 14 * len(lines) + 8
+        page.draw_rect(pymupdf.Rect(xs[0], y, xs[-1], y + h), width=.7)
+        if r[0] is None:
+            put(240, y + 14, r[1])
+        else:
+            for x in xs[1:-1]:
+                page.draw_line((x, y), (x, y + h), width=.7)
+            for i, l in enumerate(lines):
+                put(xs[1] + 5, y + 14 + 14 * i, l)
+            mid = y + h / 2 + 3
+            put(xs[0] + 5, mid, r[0]); put(xs[2] + 5, mid, r[2], 9); put(xs[3] + 5, mid, r[3], 9)
+        y += h
+    if scan:
+        pix = page.get_pixmap(dpi=200); out = pymupdf.open(); p = out.new_page(width=595, height=842); p.insert_image(p.rect, stream=pix.tobytes("png")); doc = out
+    return doc.tobytes()
+
+
+TABLE = [("S.No.", [""], "Marks", "CO"), (None, "SECTION A"), ("Q A1", ["What is a zombie process?"], "2", "CO1"), ("Q A2", ["Define thrashing and say why it", "happens in a paging system."], "2", "CO3"),
+         (None, "SECTION B"), ("Q B1", ["Consider a system with 3 frames.", "1. Count the page faults under FIFO.", "2. Count the page faults under LRU."], "4+4=8", "CO3"),
+         ("Q B2", ["(a) Explain semaphores.", "(b) Solve the readers and writers problem."], "3+5", "CO2"), (None, "SECTION C"), ("Q C1", ["Explain the banker's algorithm with an example."], "10", "CO4")]
+
+
+@pytest.mark.parametrize("scan", [False, True])
+def test_ruled_table_paper(scan):
+    b = table_paper(TABLE, scan)
+    r = qp.parse_questions(extract(b, "pdf", b)["pages"])
+    if scan:  # a course outcome of three characters can stay unread in a scan
+        r["questions"][0]["courseOutcome"] = r["questions"][0]["courseOutcome"] or "CO1"
+    assert [(q["label"], q["marks"], q["courseOutcome"], q["section"]) for q in r["questions"]] == [
+        ("QA1", 2, "CO1", "A"), ("QA2", 2, "CO3", "A"), ("QB1", 8, "CO3", "B"), ("QB2(a)", 3, "CO2", "B"), ("QB2(b)", 5, "CO2", "B"), ("QC1", 10, "CO4", "C")]
+    assert "LRU" in r["questions"][2]["text"] and r["meta"]["maxMarks"] == 30 and r["meta"]["courseCode"] == "CSE2202"
+
+
+def test_question_bank_with_answers():
+    page = dict(number=1, ocr=False, confidence=1, grid=None, text="", blocks=[])
+    for i, t in enumerate(["2 MARKS", "1. What is a race condition?", "Ans: Two threads update shared data at once.", "2. Define aging.", "Ans: Raising priority over time.", "16 MARKS", "3. Explain paging with a diagram."]):
+        w = [[x, .1 + .02 * k, .1 + .05 * i, .11 + .02 * k, .12 + .05 * i] for k, x in enumerate(t.split())]
+        page["blocks"].append(dict(order=i, kind="paragraph", level=0, text=t, words=w, bbox=[.1, .1 + .05 * i, .5, .12 + .05 * i], confidence=1))
+    got = qp.parse_questions([page], "TUTORIAL")["questions"]
+    assert [(q["text"], q["marks"]) for q in got] == [("What is a race condition?", 2), ("Define aging.", 2), ("Explain paging with a diagram.", 16)]
+
+
+def test_marks_that_a_scan_hides_are_not_invented():
+    rows = [r if r[0] != "Q B1" else (r[0], r[1], "", r[3]) for r in TABLE]
+    b = table_paper(rows, True)
+    r = qp.parse_questions(extract(b, "pdf", b)["pages"])
+    q = next(q for q in r["questions"] if q["label"] == "QB1")
+    assert q["marks"] == 8 and any("worked out from the printed total" in w for w in r["warnings"])

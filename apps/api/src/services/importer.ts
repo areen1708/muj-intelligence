@@ -11,7 +11,7 @@ import { db } from "../lib/db.ts";
 import { HttpError } from "../lib/errors.ts";
 import { ingest, type UploadMeta } from "./uploads.ts";
 
-export interface ImportItem { externalId: string; name: string; url?: string; meta: Partial<UploadMeta> & { courseCode?: string }; referenceOnly?: boolean; fetch(): Promise<Buffer> }
+export interface ImportItem { externalId: string; name: string; url?: string; meta: Partial<UploadMeta> & { courseCode?: string; otherCodes?: string[] }; referenceOnly?: boolean; fetch(): Promise<Buffer> }
 export interface Connector { name: string; list(): Promise<ImportItem[]> }
 
 // ───────────── metadata from file names ─────────────
@@ -19,20 +19,27 @@ export interface Connector { name: string; list(): Promise<ImportItem[]> }
 const NAMES: [RegExp, string][] = [
   [/\b(DAA|[Dd]esign (and|&) [Aa]nalysis of [Aa]lgorithms?)\b.*\b[Ll](ab|AB)\b/, "CSC2230"], [/\b(CN|[Cc]omputer [Nn]etworks?)\b.*\b[Ll](ab|AB)\b/, "CSC2231"], [/\b(OS|[Oo]perating [Ss]ystems?)\b.*\b[Ll](ab|AB)\b/, "CSC2232"],
   [/\bdaa\b|\bdesign (and|&) analysis of algorithms?\b/i, "CSC2202"], [/\bCN\b|\b[Cc]omputer [Nn]etworks?\b/, "CSC2203"], [/\bOS\b|\b[Oo]perating [Ss]ystems?\b/, "CSC2201"], [/\bAI\b|\b[Aa]rtificial [Ii]ntelligence\b/, "CSC2204"], [/\btrw\b|\btechnical report writing\b/i, "LLC2211"]];
+const LABS = ["CSC2230", "CSC2231", "CSC2232"];
 const subjectName = (s: string) => NAMES.find(([r]) => r.test(s.replace(/[_\-./]+/g, " ")))?.[1];
-/** Combines folder and file name. A printed course code always beats a subject name, and the file name beats the folder for everything else. */
+/** Combines folder and file name. The file name beats the folder, and a folder beats the folders around it. The code of another branch ("CCE2202") may not be
+ *  in the catalogue, so the other readings are kept as fallbacks. */
 export function metaOf(dir: string, base: string): ImportItem["meta"] {
-  const d = guessMeta(dir), n = guessMeta(base);
-  return { ...d, ...Object.fromEntries(Object.entries(n).filter(([, v]) => v !== undefined)), courseCode: n.courseCode ?? d.courseCode ?? subjectName(dir) ?? subjectName(base) };
+  const d = guessMeta(dir), n = guessMeta(base), own = subjectName(base), lab = own && LABS.includes(own) ? own : undefined;
+  const folders = dir.split(/[\\/]/).reverse().map((f) => guessMeta(f).courseCode ?? subjectName(f));
+  const codes = [...new Set([n.courseCode, lab, ...folders, own].filter((c): c is string => !!c))];
+  return { ...d, ...Object.fromEntries(Object.entries(n).filter(([, v]) => v !== undefined)), courseCode: codes[0], otherCodes: codes.slice(1) };
 }
 export function guessMeta(name: string): ImportItem["meta"] {
   const s = name.replace(/[_\-.]+/g, " ");
   const code = s.match(/\b(?!(?:ETE|MTE|PYQ|EXAM|TERM|YEAR|UNIT|SEM|LAB|JAN|FEB|MAR|APR|MAY|JUNE?|JULY?|AUG|SEP|OCT|NOV|DEC)\s?\d)([A-Z]{3})\s?(\d{4})\b/i); // MUJ codes are three letters and four digits; ETE_2023 is an exam
-  const cat: [RegExp, ResourceCategory][] = [[/hand ?out|syllabus/i, "HANDOUT"], [/solution|scheme|answer key/i, "SOLUTION"], [/\b(mte|ete|mid ?(term|sem)|end ?(term|sem)|make ?up|pyqs?|question papers?|(previous|past) (year )?(question )?papers?|summer)\b/i, "PYQ"], [/assign?ment/i, "ASSIGNMENT"], [/tutorial/i, "TUTORIAL"], [/\blab\b/i, "LAB_MANUAL"], [/formula/i, "FORMULA_SHEET"], [/lecture|\blec\b|slides|\bppts?\b|\bunit\b|\bmodule\b|\bchapter\b/i, /\.pptx?$/i.test(name) ? "LECTURE_PPT" : "LECTURE_PDF"], [/notes/i, "FACULTY_NOTES"]];
+  const cat: [RegExp, ResourceCategory][] = [[/\bref(erence)?\b.*\blist\b/i, "FACULTY_NOTES"], [/hand ?out|syllabus/i, "HANDOUT"], [/solution|\bsolns?\b|scheme|answer key/i, "SOLUTION"], [/\b(mte|ete|mid ?(term|sem)|end ?(term|sem)|make ?up|pyqs?|question papers?|(previous|past) (year )?(question )?papers?|summer)\b/i, "PYQ"], [/assign?ment/i, "ASSIGNMENT"], [/tutorial|question bank/i, "TUTORIAL"], [/\blab\b/i, "LAB_MANUAL"], [/formula/i, "FORMULA_SHEET"], [/lecture|\blec\b|slides|\bppts?\b|\bunit\b|\bmodule\b|\bchapter\b/i, /\.pptx?$/i.test(name) ? "LECTURE_PPT" : "LECTURE_PDF"], [/notes/i, "FACULTY_NOTES"], [/^introduction\b/i, "LECTURE_PDF"],
+    // "OS May 2025 - CSE2202", "OS 2026 Set 1 - ..."
+    [/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* 20\d\d\b|\b20\d\d set\b|\b20\d\d\b.*\b[A-Z]{2,3} ?\d{4}\b/i, "PYQ"]];
   const ex: [RegExp, ExamType][] = [[/make ?up/i, "MAKEUP"], [/summer/i, "SUMMER"], [/\bmte\b|mid ?(term|sem)/i, "MTE"], [/\bete\b|end ?(term|sem)/i, "ETE"]];
+  const my = s.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* (20\d\d)\b/i), start = my && Number(my[2]) - (/jan|feb|mar|apr|may|jun/i.test(my[1]) ? 1 : 0); // sessions start in July
   const y = name.match(/(20\d\d)\s*[-–_]\s*(?:20)?(\d\d)(?!\d)/);
   return { courseCode: code ? (code[1] + code[2]).toUpperCase() : undefined, category: cat.find(([r]) => r.test(s))?.[1] ?? (/\.pptx?$/i.test(name) ? "LECTURE_PPT" : undefined), examType: ex.find(([r]) => r.test(s))?.[1],
-    academicYear: y && (Number(y[1]) + 1) % 100 === Number(y[2]) ? `${y[1]}-${y[2]}` : undefined };
+    academicYear: y && (Number(y[1]) + 1) % 100 === Number(y[2]) ? `${y[1]}-${y[2]}` : start ? `${start}-${String((start + 1) % 100).padStart(2, "0")}` : undefined };
 }
 
 // ───────────── ZIP ─────────────
@@ -172,14 +179,14 @@ async function execute(user: AuthUser, c: Connector, opts: ImportOpts, items: Im
   const log = (item: string, outcome: string, detail?: string, resourceId?: string, attempts = 1) => db.importLog.create({ data: { runId: run.id, item, outcome, detail, resourceId, attempts } });
   for (const it of items) {
     try {
-      const code = it.meta.courseCode;
-      const subject = opts.defaults?.subjectId ? { id: opts.defaults.subjectId } : code ? await db.subject.findFirst({ where: { universityId: opts.universityId, OR: [{ code }, { previousCodes: { has: code } }] } }) : null;
+      const code = it.meta.courseCode; let subject: { id: string } | null = opts.defaults?.subjectId ? { id: opts.defaults.subjectId } : null;
+      for (const c of [code, ...(it.meta.otherCodes ?? [])]) if (!subject && c) subject = await db.subject.findFirst({ where: { universityId: opts.universityId, OR: [{ code: c }, { previousCodes: { has: c } }] } });
       if (!subject) { await log(it.name, "FAILED", code ? `${code} is not in the Semester 4 catalogue, so it was not imported` : "No subject found. Put the file in a folder named after its subject or course code, for example DAA/PYQ or CSC2202/PYQ"); continue; }
       const category = it.meta.category ?? opts.defaults?.category;
       if (it.referenceOnly) { await log(it.name, "REFERENCE_ONLY", `Not marked as authorised, so only the link was recorded: ${it.url ?? "no link"}`); continue; }
       if (!category) { await log(it.name, "FAILED", "Resource type could not be determined. Add a category to the manifest or rename the file."); continue; }
       const { value: data, attempts } = await withRetry(it.fetch);
-      const { courseCode: _c, ...meta } = it.meta;
+      const { courseCode: _c, otherCodes: _o, ...meta } = it.meta;
       const known = await db.resourceSource.findFirst({ where: { connector: c.name, externalId: it.externalId, resource: { subjectId: subject.id } } });
       const r = await ingest(user, it.name, data, { ...opts.defaults, ...meta, subjectId: subject.id, category, visibility: opts.visibility, source: { connector: c.name, externalId: it.externalId, url: it.url, ...meta.source }, replaceResourceId: known?.resourceId });
       const missing = category === "PYQ" ? [!meta.examType && "exam type", !meta.academicYear && "academic year"].filter(Boolean) : [];

@@ -250,7 +250,7 @@ let watching = false;
 export async function runFolderWatch(root = importDir, settleMs = 10_000) {
   const w = await folderWatch(); if (!w || watching) return null;
   const files = await scanFolder(root), signature = createHash("sha256").update(JSON.stringify(files.map((f) => [f.rel, f.size, f.mtime]))).digest("hex");
-  if (signature === w.signature || files.some((f) => Date.now() - f.mtime < settleMs)) return null;
+  if (signature === w.signature || files.some((f) => Math.abs(Date.now() - f.mtime) < settleMs) /* a wrong date far in the future must not block the folder */) return null;
   const user = await db.user.findUnique({ where: { id: w.userId } }); if (user?.role !== "ADMIN") return null;
   if (await db.importRun.count({ where: { connector: "folder", status: "RUNNING" } })) return null;
   watching = true;

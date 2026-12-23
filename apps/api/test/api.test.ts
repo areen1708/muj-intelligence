@@ -1,5 +1,5 @@
 /** Integration tests: real database, real document service, synthetic Operating Systems fixtures. */
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -134,7 +134,7 @@ describe("local folder", () => {
     const again = await runImport(await who(), folderConnector(root), await opts()); expect(again.logs.filter((l) => l.outcome === "IMPORTED")).toHaveLength(0); expect(again.logs.find((l) => l.item === "scan0007.pdf")!.outcome).toBe("UNCHANGED");
   });
   it("a watched folder imports once per change and waits for unfinished copies", async () => {
-    await setFolderWatch({ userId: (await who()).id, signature: "", lastRun: "" }); expect(await runFolderWatch(root, 1e9)).toBeNull(); expect(await runFolderWatch(root, 0)).not.toBeNull(); expect(await runFolderWatch(root, 0)).toBeNull(); await put("Assignments/os work.docx", await readFile(fx("Assignment_2.docx"))); expect((await runFolderWatch(root, 0))!.logs).toHaveLength(4); await setFolderWatch(null); expect(await runFolderWatch(root, 0)).toBeNull(); await drain();
+    await setFolderWatch({ userId: (await who()).id, signature: "", lastRun: "" }); expect(await runFolderWatch(root, 1e9)).toBeNull(); expect(await runFolderWatch(root, 0)).not.toBeNull(); expect(await runFolderWatch(root, 0)).toBeNull(); await put("Assignments/os work.docx", await readFile(fx("Assignment_2.docx"))); await utimes(path.join(root, "Assignments/os work.docx"), new Date(), new Date(Date.now() + 864e5)); expect((await runFolderWatch(root, 0))!.logs).toHaveLength(4); await setFolderWatch(null); expect(await runFolderWatch(root, 0)).toBeNull(); await drain();
   });
   it("students cannot start it", async () => { await alice.post("/api/v1/imports/folder").send({ authorised: true }).expect(403); await rm(root, { recursive: true, force: true }); });
 });

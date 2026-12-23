@@ -23,7 +23,7 @@
 - Marks for answers are estimates. Submitted code is never executed.
 
 ## Operation
-- The Docker images were not built during development, because no Docker daemon was available. The compose file passes `docker compose config`; CI builds both images.
+- CI builds both Docker images, but the whole application has not yet been started with `docker compose up`. The compose file passes `docker compose config`.
 - `npm run setup` was tested on a clean copy on Linux, not on a real Mac.
 - No email service: no address verification and no "forgot password".
 - Virus scanning runs only if `CLAMSCAN_PATH` is set.

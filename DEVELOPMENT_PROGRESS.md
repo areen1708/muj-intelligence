@@ -13,6 +13,7 @@ All features of the specification are built and scoped to MUJ B.Tech CSE Semeste
 | Web components | 7 passed |
 | Browser: 20-step acceptance, privacy, phone | 3 passed, three runs in a row |
 | Type check, production build | clean |
+| GitHub Actions: all suites above and both Docker image builds | passed |
 | Extraction and matching on synthetic documents | see docs/EVALUATION.md |
 
 ## Done
@@ -26,7 +27,8 @@ All features of the specification are built and scoped to MUJ B.Tech CSE Semeste
 
 ## Not done, or not verified
 - No real papers loaded, so no accuracy figure for real documents
-- Docker images not built (no Docker daemon available); setup tested on a clean Linux copy, not on a Mac; CI has not run yet
+- The whole application has not been started with `docker compose up` (CI builds both images)
+- Setup tested on a clean Linux copy, not on a Mac
 - Google Drive and the three AI providers tested against stubs only
 - No MUJStella connector (its terms forbid it), no email, no password reset
 

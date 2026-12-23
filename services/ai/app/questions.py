@@ -158,11 +158,14 @@ def metadata(text: str) -> tuple[dict, list[str]]:
         m["examDate"] = f"{d.group(3)}-{int(d.group(2)):02d}-{int(d.group(1)):02d}" if int(d.group(2)) <= 12 else None
     else:
         m["examDate"] = None
+    # Many papers print only a month and year, e.g. "May 2024": no exact date, but enough for the academic year.
+    my = re.search(r"\b(" + "|".join(MONTHS) + r")[a-z]*[\s,\-/.']*(20\d\d)\b", low)
+    when = (int(m["examDate"][:4]), int(m["examDate"][5:7])) if m["examDate"] else (int(my.group(2)), MONTHS.index(my.group(1)) + 1) if my else None
     y = re.search(r"\b(20\d\d)\s*[-–/]\s*(?:20)?(\d\d)\b(?!\s*[-/]\s*\d)", text)
     if y and (int(y.group(1)[2:]) + 1) % 100 == int(y.group(2)):
         m["academicYear"] = f"{y.group(1)}-{y.group(2)}"
-    elif m["examDate"]:
-        yr, mo = int(m["examDate"][:4]), int(m["examDate"][5:7])
+    elif when:
+        yr, mo = when
         s = yr if mo >= 7 else yr - 1
         m["academicYear"] = f"{s}-{(s + 1) % 100:02d}"
         warn.append("Academic year is not printed; it was derived from the exam date")
@@ -252,6 +255,11 @@ def parse_questions(pages: list[dict], source: str = "EXAM") -> dict:
             text = text[:tm.start()].strip()
         m = QNUM.match(text)
         num = None
+        # "1(b)" after "1(a)" repeats the number: drop it and read the row as the next sub-part.
+        if m and not m.group("q") and units and int(m.group("n")) == last and units[-1]["sub"] and not pending_or:
+            nx = SUB.match(text[m.end():])
+            if nx and ord((nx.group(1) or nx.group(2)).lower()) == ord(units[-1]["sub"][0]) + 1:
+                text, m = text[m.end():], None
         if m:
             n = int(m.group("n"))
             expected = n == last + 1 or (last == 0 and n == 1) or (n == last and pending_or)

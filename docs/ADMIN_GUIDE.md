@@ -11,7 +11,7 @@ Roles: **Student**, **Contributor** (may add solutions for review), **Reviewer**
 Share only material you are allowed to share. Files that students can find online are not automatically free to redistribute.
 
 ## Importing many files
-- **ZIP**: course code, type and year are read from names, for example `CSC2201/PYQ/ETE_2024-25.pdf`.
+- **ZIP**: subject, type and year are read from names, for example `DAA/PYQ/ETE_2024-25.pdf` or `CSC2202/PYQ/ETE_2024-25.pdf`. OS, DAA, CN, AI, TRW and the full subject names are understood; add "Lab" for the lab courses. If a course code is present, it wins.
 - **CSV or JSON manifest**: columns `filename,url,authorised` and optionally `courseCode,category,examType,academicYear,title,faculty`. A row downloads only if `authorised` is `yes` **and** its host is allowed under Scoring. Rows without `yes` are recorded in the import log as links and nothing is downloaded.
 - **Google Drive**: set `GOOGLE_DRIVE_API_KEY`, then paste a link-shared folder. It can check daily or weekly.
 

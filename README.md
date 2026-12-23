@@ -4,7 +4,20 @@ Exam preparation for **Manipal University Jaipur, B.Tech CSE, Semester 4**. Uplo
 
 An independent student project. It is not run or endorsed by the university, and it never predicts papers.
 
-## Start on a Mac (Apple Silicon or Intel)
+## Quick start
+
+On a Mac with [Homebrew](https://brew.sh), one command installs what is missing, creates the database and opens the app. Use the same command every time you want to start it:
+
+```bash
+./start.sh
+```
+
+It also works on Debian/Ubuntu once the packages it names are installed. Then sign in and add your material:
+
+- **Many files:** Admin, Import. Upload one ZIP (up to 80 MB and 500 files) with a folder per subject, such as `DAA/PYQ`, `DAA/Lectures`, `OS/PYQ`, `CN/Assignments`.
+- **A few files:** Study Materials, Upload.
+
+## Manual setup on a Mac (Apple Silicon or Intel)
 
 Install the tools:
 

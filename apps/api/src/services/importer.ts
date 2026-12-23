@@ -15,11 +15,21 @@ export interface ImportItem { externalId: string; name: string; url?: string; me
 export interface Connector { name: string; list(): Promise<ImportItem[]> }
 
 // ───────────── metadata from file names ─────────────
+/** Everyday names of the Semester 4 subjects, so "DAA/PYQ/..." works without a course code. Labs come first. Two-letter names count only in capitals. */
+const NAMES: [RegExp, string][] = [
+  [/\b(DAA|[Dd]esign (and|&) [Aa]nalysis of [Aa]lgorithms?)\b.*\b[Ll](ab|AB)\b/, "CSC2230"], [/\b(CN|[Cc]omputer [Nn]etworks?)\b.*\b[Ll](ab|AB)\b/, "CSC2231"], [/\b(OS|[Oo]perating [Ss]ystems?)\b.*\b[Ll](ab|AB)\b/, "CSC2232"],
+  [/\bdaa\b|\bdesign (and|&) analysis of algorithms?\b/i, "CSC2202"], [/\bCN\b|\b[Cc]omputer [Nn]etworks?\b/, "CSC2203"], [/\bOS\b|\b[Oo]perating [Ss]ystems?\b/, "CSC2201"], [/\bAI\b|\b[Aa]rtificial [Ii]ntelligence\b/, "CSC2204"], [/\btrw\b|\btechnical report writing\b/i, "LLC2211"]];
+const subjectName = (s: string) => NAMES.find(([r]) => r.test(s.replace(/[_\-./]+/g, " ")))?.[1];
+/** Combines folder and file name. A printed course code always beats a subject name, and the file name beats the folder for everything else. */
+export function metaOf(dir: string, base: string): ImportItem["meta"] {
+  const d = guessMeta(dir), n = guessMeta(base);
+  return { ...d, ...Object.fromEntries(Object.entries(n).filter(([, v]) => v !== undefined)), courseCode: n.courseCode ?? d.courseCode ?? subjectName(dir) ?? subjectName(base) };
+}
 export function guessMeta(name: string): ImportItem["meta"] {
   const s = name.replace(/[_\-.]+/g, " ");
-  const code = s.match(/\b(?!(?:ETE|MTE|PYQ|EXAM|TERM|YEAR|UNIT|MAY|JUNE|JULY)\s?\d)([A-Z]{3})\s?(\d{4})\b/i); // MUJ codes are three letters and four digits; ETE_2023 is an exam
-  const cat: [RegExp, ResourceCategory][] = [[/hand ?out|syllabus/i, "HANDOUT"], [/solution|scheme|answer key/i, "SOLUTION"], [/\b(mte|ete|mid ?term|end ?term|make ?up|pyq|question paper|summer)\b/i, "PYQ"], [/assign?ment/i, "ASSIGNMENT"], [/tutorial/i, "TUTORIAL"], [/\blab\b/i, "LAB_MANUAL"], [/formula/i, "FORMULA_SHEET"], [/lecture|\blec\b|slides|\bunit\b|\bmodule\b/i, /\.pptx?$/i.test(name) ? "LECTURE_PPT" : "LECTURE_PDF"], [/notes/i, "FACULTY_NOTES"]];
-  const ex: [RegExp, ExamType][] = [[/make ?up/i, "MAKEUP"], [/summer/i, "SUMMER"], [/\bmte\b|mid ?term/i, "MTE"], [/\bete\b|end ?term/i, "ETE"]];
+  const code = s.match(/\b(?!(?:ETE|MTE|PYQ|EXAM|TERM|YEAR|UNIT|SEM|LAB|JAN|FEB|MAR|APR|MAY|JUNE?|JULY?|AUG|SEP|OCT|NOV|DEC)\s?\d)([A-Z]{3})\s?(\d{4})\b/i); // MUJ codes are three letters and four digits; ETE_2023 is an exam
+  const cat: [RegExp, ResourceCategory][] = [[/hand ?out|syllabus/i, "HANDOUT"], [/solution|scheme|answer key/i, "SOLUTION"], [/\b(mte|ete|mid ?(term|sem)|end ?(term|sem)|make ?up|pyqs?|question papers?|(previous|past) (year )?(question )?papers?|summer)\b/i, "PYQ"], [/assign?ment/i, "ASSIGNMENT"], [/tutorial/i, "TUTORIAL"], [/\blab\b/i, "LAB_MANUAL"], [/formula/i, "FORMULA_SHEET"], [/lecture|\blec\b|slides|\bppts?\b|\bunit\b|\bmodule\b|\bchapter\b/i, /\.pptx?$/i.test(name) ? "LECTURE_PPT" : "LECTURE_PDF"], [/notes/i, "FACULTY_NOTES"]];
+  const ex: [RegExp, ExamType][] = [[/make ?up/i, "MAKEUP"], [/summer/i, "SUMMER"], [/\bmte\b|mid ?(term|sem)/i, "MTE"], [/\bete\b|end ?(term|sem)/i, "ETE"]];
   const y = name.match(/(20\d\d)\s*[-–_]\s*(?:20)?(\d\d)(?!\d)/);
   return { courseCode: code ? (code[1] + code[2]).toUpperCase() : undefined, category: cat.find(([r]) => r.test(s))?.[1] ?? (/\.pptx?$/i.test(name) ? "LECTURE_PPT" : undefined), examType: ex.find(([r]) => r.test(s))?.[1],
     academicYear: y && (Number(y[1]) + 1) % 100 === Number(y[2]) ? `${y[1]}-${y[2]}` : undefined };
@@ -42,8 +52,7 @@ export function zipConnector(data: Buffer): Connector {
         const symlink = ((e.externalFileAttributes >>> 16) & 0o170000) === 0o120000;
         const base = path.basename(e.fileName);
         if (!e.fileName.endsWith("/") && !symlink && !base.startsWith(".") && !e.fileName.startsWith("__MACOSX")) {
-          const fromPath = guessMeta(path.dirname(e.fileName)), fromName = guessMeta(base);
-          items.push({ externalId: e.fileName, name: base, meta: { ...fromPath, ...Object.fromEntries(Object.entries(fromName).filter(([, v]) => v !== undefined)) },
+          items.push({ externalId: e.fileName, name: base, meta: metaOf(path.dirname(e.fileName), base),
             fetch: () => new Promise((ok, no) => zip.openReadStream(e, (er, st) => { if (er) return no(er); const c: Buffer[] = []; let s = 0; st.on("data", (d) => { s += d.length; if (s > cfg.MAX_UPLOAD_MB * 1048576) st.destroy(new HttpError(422, "TOO_LARGE", "File is too large")); else c.push(d); }).on("end", () => ok(Buffer.concat(c))).on("error", no); })) });
         }
         zip.readEntry();
@@ -61,7 +70,7 @@ export function manifestConnector(text: string, format: "csv" | "json"): Connect
     try { rows = format === "json" ? JSON.parse(text) : parseCsv(text, { columns: true, skip_empty_lines: true, trim: true, bom: true }); if (!Array.isArray(rows)) throw new Error("expected a list of rows"); }
     catch (e: any) { throw new HttpError(422, "BAD_MANIFEST", `The manifest could not be read: ${e.message}`); }
     return rows.map((r, i) => {
-      const name = String(r.filename || r.title || (r.url ? path.basename(new URL(r.url).pathname) : `row ${i + 1}`)), g = guessMeta(name);
+      const name = String(r.filename || r.title || (r.url ? path.basename(new URL(r.url).pathname) : `row ${i + 1}`)), g = metaOf("", name);
       return { externalId: String(r.id || r.url || `row-${i + 1}`), name, url: r.url || undefined, referenceOnly: String(r.authorised ?? r.authorized ?? "").toLowerCase() !== "yes",
         meta: { courseCode: r.courseCode || g.courseCode, category: r.category || g.category, examType: r.examType || g.examType, academicYear: r.academicYear || g.academicYear, title: r.title || undefined, facultyName: r.faculty || undefined, source: { connector: "manifest", url: r.url || undefined, externalId: String(r.id || r.url || i), attribution: r.attribution || undefined } },
         fetch: () => safeFetch(String(r.url)) };
@@ -87,8 +96,7 @@ export function driveConnector(folder: string, key = cfg.GOOGLE_DRIVE_API_KEY, g
         for (const x of j.files ?? []) {
           if (x.mimeType === "application/vnd.google-apps.folder") { if (f.depth < 6) queue.push({ id: x.id, path: `${f.path}/${x.name}`, depth: f.depth + 1 }); continue; }
           const doc = /google-apps\.(document|presentation)$/.test(x.mimeType); if (/google-apps/.test(x.mimeType) && !doc) continue;
-          const g = Object.fromEntries(Object.entries(guessMeta(x.name)).filter(([, v]) => v !== undefined));
-          items.push({ externalId: x.id, name: doc ? `${x.name}.pdf` : x.name, url: `https://drive.google.com/file/d/${x.id}/view`, referenceOnly: x.capabilities?.canDownload === false, meta: { ...guessMeta(f.path), ...g },
+          items.push({ externalId: x.id, name: doc ? `${x.name}.pdf` : x.name, url: `https://drive.google.com/file/d/${x.id}/view`, referenceOnly: x.capabilities?.canDownload === false, meta: metaOf(f.path, x.name),
             fetch: async () => { if (Number(x.size) > cfg.MAX_UPLOAD_MB * 1048576) throw new HttpError(422, "TOO_LARGE", "File is too large"); return Buffer.from(await (await call(doc ? `${G}/${x.id}/export?mimeType=application/pdf` : `${G}/${x.id}?alt=media&supportsAllDrives=true`)).arrayBuffer()); } });
           if (items.length > 2000) throw new HttpError(422, "TOO_MANY", "The folder holds more than 2000 files. Import subfolders instead.");
         }
@@ -166,7 +174,7 @@ async function execute(user: AuthUser, c: Connector, opts: ImportOpts, items: Im
     try {
       const code = it.meta.courseCode;
       const subject = opts.defaults?.subjectId ? { id: opts.defaults.subjectId } : code ? await db.subject.findFirst({ where: { universityId: opts.universityId, OR: [{ code }, { previousCodes: { has: code } }] } }) : null;
-      if (!subject) { await log(it.name, "FAILED", code ? `${code} is not in the Semester 4 catalogue, so it was not imported` : "No course code found in the file name or manifest"); continue; }
+      if (!subject) { await log(it.name, "FAILED", code ? `${code} is not in the Semester 4 catalogue, so it was not imported` : "No subject found. Put the file in a folder named after its subject or course code, for example DAA/PYQ or CSC2202/PYQ"); continue; }
       const category = it.meta.category ?? opts.defaults?.category;
       if (it.referenceOnly) { await log(it.name, "REFERENCE_ONLY", `Not marked as authorised, so only the link was recorded: ${it.url ?? "no link"}`); continue; }
       if (!category) { await log(it.name, "FAILED", "Resource type could not be determined. Add a category to the manifest or rename the file."); continue; }

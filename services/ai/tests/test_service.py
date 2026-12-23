@@ -53,6 +53,20 @@ def test_metadata_is_read_not_guessed():
     m, _ = qp.metadata(pages("MTE_2024-25.pdf")[0]["text"]); assert m["examType"] == "MTE"
 
 
+def test_month_and_year_give_the_academic_year():
+    m, w = qp.metadata("End Term Examination - May 2024"); assert m["academicYear"] == "2023-24" and m["examDate"] is None and any("derived" in x for x in w)
+    assert qp.metadata("Mid Term, Oct 2024")[0]["academicYear"] == "2024-25"
+    assert qp.metadata("You may attempt 2024 items")[0]["academicYear"] is None
+
+
+def test_repeated_number_in_a_table_is_a_new_sub_part():
+    d = docx.Document(); d.add_paragraph("Mid Term Examination 2024-25"); t = d.add_table(rows=0, cols=3)
+    for r in [("Q.No", "Question", "Marks"), ("1(a)", "Explain Huffman coding.", "5"), ("1(b)", "Apply Kruskal's algorithm to the graph.", "5"), ("2", "Explain backtracking.", "10")]:
+        for c, x in zip(t.add_row().cells, r): c.text = x
+    b = io.BytesIO(); d.save(b); q = qp.parse_questions(extract(b.getvalue(), "docx", to_pdf(b.getvalue(), "docx"))["pages"])["questions"]
+    assert [(x["label"], x["marks"]) for x in q] == [("Q1(a)", 5), ("Q1(b)", 5), ("Q2", 10)]
+
+
 def test_marks_table_row_is_not_a_question():
     d = pymupdf.open(); d.new_page().insert_text((50, 80), "Lecture notes about paging. Nothing is asked here.")
     raw = d.tobytes(); assert qp.parse_questions(extract(raw, "pdf", raw)["pages"])["questions"] == []

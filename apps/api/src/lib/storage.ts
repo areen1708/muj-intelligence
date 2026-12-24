@@ -28,14 +28,16 @@ export class LocalStorage implements Storage {
   async remove(key: string) { await rm(this.at(key), { force: true }); }
 }
 
+export interface S3Config { bucket: string; region: string; endpoint?: string; pathStyle?: boolean; accessKeyId?: string; secretAccessKey?: string }
 export class S3Storage implements Storage {
-  private s3 = new S3Client({
-    region: cfg.S3_REGION, endpoint: cfg.S3_ENDPOINT, forcePathStyle: !!cfg.S3_ENDPOINT,
-    credentials: cfg.S3_ACCESS_KEY_ID ? { accessKeyId: cfg.S3_ACCESS_KEY_ID, secretAccessKey: cfg.S3_SECRET_ACCESS_KEY ?? "" } : undefined,
-  });
-  async put(Key: string, Body: Buffer, ContentType?: string) { await this.s3.send(new PutObjectCommand({ Bucket: cfg.S3_BUCKET, Key, Body, ContentType })); }
-  async get(Key: string) { const r = await this.s3.send(new GetObjectCommand({ Bucket: cfg.S3_BUCKET, Key })); return Buffer.from(await r.Body!.transformToByteArray()); }
-  async remove(Key: string) { await this.s3.send(new DeleteObjectCommand({ Bucket: cfg.S3_BUCKET, Key })); }
+  private s3: S3Client; private bucket: string;
+  constructor(c: S3Config = { bucket: cfg.S3_BUCKET, region: cfg.S3_REGION, endpoint: cfg.S3_ENDPOINT, pathStyle: !!cfg.S3_ENDPOINT, accessKeyId: cfg.S3_ACCESS_KEY_ID, secretAccessKey: cfg.S3_SECRET_ACCESS_KEY }) {
+    this.bucket = c.bucket;
+    this.s3 = new S3Client({ region: c.region, endpoint: c.endpoint, forcePathStyle: c.pathStyle, credentials: c.accessKeyId ? { accessKeyId: c.accessKeyId, secretAccessKey: c.secretAccessKey ?? "" } : undefined });
+  }
+  async put(Key: string, Body: Buffer, ContentType?: string) { await this.s3.send(new PutObjectCommand({ Bucket: this.bucket, Key, Body, ContentType })); }
+  async get(Key: string) { const r = await this.s3.send(new GetObjectCommand({ Bucket: this.bucket, Key })); return Buffer.from(await r.Body!.transformToByteArray()); }
+  async remove(Key: string) { await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key })); }
 }
 
 export const storage: Storage = cfg.STORAGE_DRIVER === "s3" ? new S3Storage() : new LocalStorage(storageDir);

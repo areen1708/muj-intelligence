@@ -24,8 +24,8 @@ export async function backup(key = backupKey()) {
 }
 
 /** Replaces everything in the database with the copy. */
-export async function restore(key: string) {
-  const parts = gunzipSync(await storage.get(key)).toString().split("\n").filter(Boolean).map((l) => JSON.parse(l) as { t: string; rows: string }), all = await tables();
+export async function restore(key: string, from = storage) {
+  const parts = gunzipSync(await from.get(key)).toString().split("\n").filter(Boolean).map((l) => JSON.parse(l) as { t: string; rows: string }), all = await tables();
   await db.$transaction(async (tx) => {
     await tx.$executeRawUnsafe("SET LOCAL session_replication_role = replica"); // rows arrive in any order
     await tx.$executeRawUnsafe(`TRUNCATE ${all.map((t) => `"${t}"`).join(", ")}`);

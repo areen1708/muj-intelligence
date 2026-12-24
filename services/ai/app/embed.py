@@ -30,6 +30,7 @@ def _load():
     tok.enable_truncation(256); tok.enable_padding()
     o = ort.SessionOptions()
     o.intra_op_num_threads = int(os.environ.get("EMBEDDING_THREADS", "2"))
+    o.enable_cpu_mem_arena = False  # the arena never shrinks: one long document would hold its memory for good
     return tok, ort.InferenceSession(str(d / "model.onnx"), o, providers=["CPUExecutionProvider"])
 
 
@@ -41,8 +42,8 @@ def _cached(text: str) -> bytes:
 def _run(texts: list[str]) -> np.ndarray:
     tok, sess = _load()
     out = []
-    for i in range(0, len(texts), 32):
-        enc = tok.encode_batch([t or " " for t in texts[i:i + 32]])
+    for i in range(0, len(texts), 8):
+        enc = tok.encode_batch([t or " " for t in texts[i:i + 8]])
         ids = np.array([e.ids for e in enc], dtype=np.int64); mask = np.array([e.attention_mask for e in enc], dtype=np.int64)
         feed = {"input_ids": ids, "attention_mask": mask, "token_type_ids": np.zeros_like(ids)}
         with _lock:

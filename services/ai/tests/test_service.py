@@ -335,3 +335,19 @@ def test_a_linked_picture_is_not_fetched_while_converting(tmp_path):
     assert to_pdf(out.getvalue(), "docx").startswith(b"%PDF")
     srv.shutdown()
     assert hits == []
+
+
+def test_a_document_leaves_no_cache_behind(monkeypatch):
+    """The cache is kept between documents otherwise, and the next conversion no longer fits on a small server."""
+    from PIL import Image
+    from app import main
+    monkeypatch.setattr(main, "TOKEN", "")
+    doc = pymupdf.open()
+    for i in range(3):
+        b = io.BytesIO(); Image.effect_noise((900, 900), 60 + i).save(b, "PNG")
+        doc.new_page().insert_image(pymupdf.Rect(50, 50, 500, 500), stream=b.getvalue())
+        doc[-1].insert_text((60, 560), "Paging divides memory into frames of a fixed size. " * 2)
+    data = doc.tobytes(); extract(data, "pdf", data)
+    assert pymupdf.TOOLS.store_size() > 0
+    assert TestClient(main.app).post("/extract", files={"file": ("a.pdf", data)}, data={"ext": "pdf"}).status_code == 200
+    assert pymupdf.TOOLS.store_size() == 0

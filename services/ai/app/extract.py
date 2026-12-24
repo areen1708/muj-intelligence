@@ -6,6 +6,8 @@ after applying the page's own rotation, so zooming in the browser is a plain mul
 """
 from __future__ import annotations
 
+import ctypes
+import gc
 import os
 import re
 import shutil
@@ -43,11 +45,24 @@ class ExtractionError(Exception):
 
 
 # Documents may link to pictures or files elsewhere. Without this LibreOffice would fetch them from inside our network.
+# The picture cache is limited to 100 MB (default 300) so that long slide decks fit on a server with 1 GB; the PDF stays the same.
 NO_REMOTE = """<?xml version="1.0" encoding="UTF-8"?>
 <oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 <item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="BlockUntrustedRefererLinks" oor:op="fuse"><value>true</value></prop></item>
 <item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Cache/GraphicManager"><prop oor:name="GraphicMemoryLimit" oor:op="fuse"><value>100000000</value></prop></item>
 </oor:items>"""
+
+
+def release() -> None:
+    """Give memory back after a document: MuPDF's cache and the C library otherwise keep hundreds of MB,
+    and LibreOffice for the next document then no longer fits on a small server."""
+    pymupdf.TOOLS.store_shrink(100)
+    gc.collect()
+    try:
+        ctypes.CDLL(None).malloc_trim(0)  # glibc only; macOS has no such function
+    except (AttributeError, OSError):
+        pass
 
 
 def soffice() -> str:

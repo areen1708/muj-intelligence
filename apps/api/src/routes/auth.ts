@@ -7,6 +7,7 @@ import { audit, db } from "../lib/db.ts";
 import { HttpError } from "../lib/errors.ts";
 import { route } from "../lib/router.ts";
 import { removeResource } from "../services/uploads.ts";
+import { newSecret, validCode } from "../lib/totp.ts";
 
 const attempts = { windowMs: 15 * 60_000, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false, message: { error: { code: "RATE_LIMITED", message: "Too many attempts. Please wait a few minutes." } } } as const;
 /** 20 failures per account and address, so one person's typos do not lock out everybody on the same Wi-Fi; 200 per address against guessing across accounts. */
@@ -16,7 +17,7 @@ const email = z.email().max(200).transform((s) => s.toLowerCase());
 const login = z.union([email, z.string().trim().regex(/^\d{6,15}$/)]);
 const password = z.string().min(10, "Use at least 10 characters").max(72); // bcrypt ignores everything after 72 bytes
 const same = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
-const me = async (id: string) => db.user.findUniqueOrThrow({ where: { id }, select: { id: true, email: true, name: true, role: true, allowExternalAi: true, language: true, createdAt: true, enrolments: { select: { subjectId: true } } } });
+const me = async (id: string) => db.user.findUniqueOrThrow({ where: { id }, select: { id: true, email: true, name: true, role: true, allowExternalAi: true, language: true, createdAt: true, totpEnabled: true, enrolments: { select: { subjectId: true } } } });
 
 route("get", "/auth/signup", { tag: "Account", summary: "Whether an invite code is needed", public: true }, async () => ({ inviteRequired: !!cfg.SIGNUP_CODE }));
 route("post", "/auth/register", { tag: "Account", summary: "Create a student account", public: true, pre: limit, body: z.object({ email, name: z.string().trim().min(1).max(80), password, invite: z.string().trim().max(200).optional() }) }, async ({ body, res }) => {
@@ -26,9 +27,11 @@ route("post", "/auth/register", { tag: "Account", summary: "Create a student acc
   const u = await db.user.create({ data: { email: body.email, name: body.name, passwordHash: await hashPassword(body.password), universityId: uni?.id, enrolments: { create: uni?.subjects.map((s) => ({ subjectId: s.id })) ?? [] } } });
   await startSession(res, u.id); return me(u.id);
 });
-route("post", "/auth/login", { tag: "Account", summary: "Sign in", public: true, pre: limit, body: z.object({ email: login, password: z.string().max(200) }) }, async ({ body, res }) => {
+route("post", "/auth/login", { tag: "Account", summary: "Sign in", public: true, pre: limit, body: z.object({ email: login, password: z.string().max(200), code: z.string().trim().max(10).optional() }) }, async ({ body, res }) => {
   const u = await db.user.findUnique({ where: { email: body.email } });
   if (!(await checkPassword(body.password, u?.passwordHash))) throw new HttpError(401, "BAD_CREDENTIALS", "Email or password is incorrect");
+  // Asked only after the password was right, so the question does not reveal which accounts use it.
+  if (u!.totpEnabled && u!.totpSecret && !validCode(u!.totpSecret, body.code ?? "")) throw new HttpError(401, body.code ? "BAD_CODE" : "CODE_REQUIRED", body.code ? "That code is not correct" : "Enter the 6-digit code from your authenticator app");
   await db.session.deleteMany({ where: { userId: u!.id, expiresAt: { lt: new Date() } } });
   await startSession(res, u!.id); return me(u!.id);
 });
@@ -56,4 +59,20 @@ route("delete", "/auth/me", { tag: "Account", summary: "Delete the account and a
   await db.aiUsage.updateMany({ where: { userId: u.id }, data: { userId: null } }); await db.removalRequest.updateMany({ where: { userId: u.id }, data: { userId: null } });
   await db.auditLog.updateMany({ where: { userId: u.id }, data: { userId: null } });
   await endSession(req, res); await db.user.delete({ where: { id: u.id } }); await audit(null, "user.delete", "deleted-account"); return { ok: true };
+});
+
+// Two-step sign-in, for people who can change what everybody sees.
+route("post", "/auth/2fa/setup", { tag: "Account", summary: "Start two-step sign-in", role: "REVIEWER", pre: limit, body: z.object({ password: z.string().max(200) }) }, async ({ user, body }) => {
+  const u = await db.user.findUniqueOrThrow({ where: { id: user.id } });
+  if (!(await checkPassword(body.password, u.passwordHash))) throw new HttpError(400, "BAD_CREDENTIALS", "Password is incorrect");
+  if (u.totpEnabled) throw new HttpError(409, "ALREADY_ON", "Two-step sign-in is already on");
+  const secret = newSecret(); await db.user.update({ where: { id: u.id }, data: { totpSecret: secret } });
+  return { secret, uri: `otpauth://totp/MUJ%20Intelligence:${encodeURIComponent(u.email)}?secret=${secret}&issuer=MUJ%20Intelligence` };
+});
+route("post", "/auth/2fa/:action", { tag: "Account", summary: "Confirm (enable) or switch off (disable) two-step sign-in with a code", role: "REVIEWER", pre: limit, body: z.object({ code: z.string().trim().max(10) }) }, async ({ user, p, body }) => {
+  const u = await db.user.findUniqueOrThrow({ where: { id: user.id } }), on = p.action === "enable";
+  if (!["enable", "disable"].includes(p.action)) throw new HttpError(404, "NOT_FOUND", "There is no such endpoint");
+  if (!u.totpSecret || !validCode(u.totpSecret, body.code)) throw new HttpError(400, "BAD_CODE", "That code is not correct");
+  await db.user.update({ where: { id: u.id }, data: on ? { totpEnabled: true } : { totpEnabled: false, totpSecret: null } });
+  await audit(u.id, on ? "user.2fa-on" : "user.2fa-off", u.id); return me(u.id);
 });

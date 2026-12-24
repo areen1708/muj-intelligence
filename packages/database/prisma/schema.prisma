@@ -292,6 +292,9 @@ model User {
   name            String
   passwordHash    String
   role            Role              @default(STUDENT)
+  /// two-step sign-in; the secret is only used once totpEnabled is true
+  totpSecret      String?
+  totpEnabled     Boolean           @default(false)
   universityId    String?
   /// explicit opt-in before private uploads may be sent to an external LLM
   allowExternalAi Boolean           @default(false)

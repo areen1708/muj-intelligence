@@ -33,7 +33,7 @@ export function createApp() {
   app.use((_q, res, next) => { res.set("X-Robots-Tag", "noindex, nofollow"); next(); });
   app.use(cors({ origin: origins, credentials: true })); app.use(cookieParser());
   // The wide per-address ceiling stops somebody who invents a new cookie for every request.
-  app.use("/api", rateLimit({ ...tooMany, limit: cfg.NODE_ENV === "test" ? 100_000 : 6000 }), rateLimit({ ...tooMany, limit: cfg.NODE_ENV === "test" ? 100_000 : 600, keyGenerator: requestKey }));
+  app.use("/api", rateLimit({ ...tooMany, limit: cfg.NODE_ENV === "test" ? 100_000 : 20_000 }), rateLimit({ ...tooMany, limit: cfg.NODE_ENV === "test" ? 100_000 : 600, keyGenerator: requestKey }));
   // Second CSRF defence next to SameSite cookies: a browser always sends Origin with a cross-site write.
   app.use("/api", (req, _res, next) => { const o = req.get("origin"); if (o && !["GET", "HEAD", "OPTIONS"].includes(req.method) && !origins.includes(o) && URL.parse(o)?.host !== req.get("host")) return next(new HttpError(403, "BAD_ORIGIN", "This request came from another website")); next(); });
   app.use(express.json({ limit: "2mb" }));

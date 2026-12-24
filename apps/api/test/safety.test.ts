@@ -6,7 +6,7 @@ import { buildPrompt, checkCitations } from "../src/services/tutor.ts";
 import { fuse, parseQuery } from "../src/services/retrieval.ts";
 import { zip } from "./zip.ts";
 
-import { sameModule } from "../src/services/pipeline.ts";
+import { sameModule, samePaper, triples } from "../src/services/pipeline.ts";
 
 const pdf = Buffer.from("%PDF-1.4\nx");
 describe("archives", () => {
@@ -82,4 +82,16 @@ describe("module names", () => {
 describe("starting on a public address", () => {
   const good = { WEB_ORIGIN: "https://study.example", COOKIE_SECURE: true, SIGNUP_CODE: "a1b2c3d4e5f6", ADMIN_PASSWORD: "long-and-own-password", DATABASE_URL: "postgresql://muj:s3cret@db/muj" };
   it.each([["complete", {}, 0], ["plain cookies", { COOKIE_SECURE: false }, 1], ["open sign-up", { SIGNUP_CODE: undefined }, 1], ["example password", { ADMIN_PASSWORD: "change-this-password" }, 1], ["default database password", { DATABASE_URL: "postgresql://muj:muj@db/muj" }, 1], ["no https", { WEB_ORIGIN: "http://study.example" }, 1], ["everything wrong on a laptop", { WEB_ORIGIN: "http://localhost:5173,http://127.0.0.1:4000", COOKIE_SECURE: false, SIGNUP_CODE: undefined }, 0]])("%s", async (_n, x, count) => { const { unsafe } = await import("../src/config.ts"); expect(unsafe({ ...good, ...x })).toHaveLength(count); });
+});
+
+describe("copies of one paper", () => {
+  const clean = ["explain working round robin scheduling small quantum", "compare paging segmentation memory management", "describe four necessary conditions deadlock", "find average waiting time shortest job first", "discuss producer consumer problem using semaphores", "illustrate disk scheduling elevator algorithm", "state difference between process thread", "define virtual memory demand paging"];
+  const scan = ["explain workng round robln scheduling smal quantum", "compare paglng segmentat1on memory managment", "descrlbe four necesary conditions deadlock", "marks 2 ini oe", "discus producer consumr problem uslng semaphores", "ilustrate dsk schedulng elevator algorlthm", "tate dif ee", "oe i memory"];
+  const other = ["explain working round robin scheduling small quantum", "compare paging segmentation memory management", "write bankers algorithm safety sequence", "calculate page faults least recently used", "discuss readers writers synchronisation", "describe file allocation indexed linked", "define context switch overhead", "explain access matrix protection domains"];
+  const paper = (q: string[], examType: string | null = "ETE", academicYear: string | null = "2023-24") => ({ examType, academicYear, questions: q.map(triples) });
+  it("a badly read scan is recognised", () => { expect(samePaper(paper(clean), paper(scan))).toBe(true); });
+  it("another set of the same exam that shares questions stays its own paper", () => { expect(samePaper(paper(clean), paper(other))).toBe(false); });
+  it("a misread exam type needs nearly identical questions", () => { expect(samePaper(paper(clean), paper(clean, "MAKEUP"))).toBe(true); expect(samePaper(paper(clean), paper(scan, "MAKEUP"))).toBe(false); });
+  it("the same questions in another year are another paper", () => { expect(samePaper(paper(clean), paper(clean, "ETE", "2024-25"))).toBe(false); });
+  it("without a printed year the match has to be closer", () => { expect(samePaper(paper(clean), paper(clean, "ETE", null))).toBe(true); expect(samePaper(paper(clean), paper([...clean.slice(0, 4), ...other.slice(4)], "ETE", null))).toBe(false); });
 });

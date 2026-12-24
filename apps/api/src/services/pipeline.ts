@@ -240,12 +240,25 @@ export async function mapVersion(versionId: string, topics: BankTopic[], questio
   ]);
 }
 
+type Printed = { examType: string | null; academicYear: string | null };
+/** Letter triples of a normalised question; unlike whole words they survive the misread letters of a poor scan. */
+export function triples(key: string) { const m = new Map<string, number>(), t = ` ${key} `; for (let i = 0; i < t.length - 2; i++) { const k = t.slice(i, i + 3); m.set(k, (m.get(k) ?? 0) + 1); } return m; }
+/** Whether two papers are copies of one. Different sets of one exam share up to a quarter of their questions, poor scans of the same paper still about half. */
+export function samePaper(a: Printed & { questions: Map<string, number>[] }, b: Printed & { questions: Map<string, number>[] }) {
+  const size = (m: Map<string, number>) => [...m.values()].reduce((x, y) => x + y, 0), n = Math.max(a.questions.length, b.questions.length); if (Math.min(a.questions.length, b.questions.length) < 3) return false;
+  const like = (x: Map<string, number>, y: Map<string, number>) => { const sx = size(x), sy = size(y); if (Math.min(sx, sy) < 12) return false; let both = 0; for (const [k, v] of x) both += Math.min(v, y.get(k) ?? 0); return 2 * both / (sx + sy) >= .6; };
+  const share = Math.min(a.questions.filter((x) => b.questions.some((y) => like(x, y))).length, b.questions.filter((x) => a.questions.some((y) => like(y, x))).length) / n;
+  if (a.academicYear && b.academicYear && a.academicYear !== b.academicYear) return false;
+  if (a.examType && b.examType && a.examType !== b.examType) return !!a.academicYear && !!b.academicYear && share >= .9; // the type was misread on one of them
+  return share >= (a.examType && b.examType && a.academicYear && b.academicYear ? .4 : .6);
+}
 /** Same paper uploaded twice as different files (re-scan, re-export, copy with solutions): count it once, using the copy that was read best. */
 async function markDuplicatePapers(subjectId: string) {
   const exams = await db.examination.findMany({ where: { subjectId, resource: { visibility: "PUBLIC" } }, include: { questions: { select: { id: true, label: true, text: true, marks: true, confidence: true, choiceGroup: true, extracted: true } }, resource: { select: { createdAt: true, category: true } } } });
-  const words = new Map<string, Set<string>[]>(), quality = new Map<string, number>();
+  const words = new Map<string, Set<string>[]>(), prints = new Map<string, Map<string, number>[]>(), quality = new Map<string, number>();
   for (const e of exams) {
-    words.set(e.id, (await ai.normalise(e.questions.map((q) => q.text))).map((k) => new Set(k.split(" ").filter((w) => w.length > 2))));
+    const keys = await ai.normalise(e.questions.map((q) => q.text)); prints.set(e.id, keys.map(triples));
+    words.set(e.id, keys.map((k) => new Set(k.split(" ").filter((w) => w.length > 2))));
     const complete = !(e.warnings.some((w) => /Marks not found|add up to/.test(w))) && e.questions.length > 0;
     const read = e.questions.reduce((s, q) => s + q.confidence, 0) / Math.max(1, e.questions.length);
     quality.set(e.id, Math.round(((complete ? 1 : 0) + (read > .97 ? 1 : 0)) * 10) + (e.resource.category === "SOLUTION" ? 0 : 1));
@@ -254,11 +267,7 @@ async function markDuplicatePapers(subjectId: string) {
   const alike = (a: Set<string>, b: Set<string>) => a.size > 2 && b.size > 2 && [...a].filter((w) => b.has(w)).length / Math.max(a.size, b.size) >= .6;
   const originals: typeof exams = [];
   for (const e of exams) {
-    const a = words.get(e.id)!;
-    const hit = a.length >= 3 && originals.find((o) => {
-      const b = words.get(o.id)!, same = a.filter((x) => b.some((y) => alike(x, y))).length;
-      return (!e.examType || !o.examType || e.examType === o.examType) && (!e.academicYear || !o.academicYear || e.academicYear === o.academicYear) && same / Math.max(a.length, b.length) >= .6;
-    });
+    const hit = originals.find((o) => samePaper({ ...e, questions: prints.get(e.id)! }, { ...o, questions: prints.get(o.id)! }));
     if (!hit) originals.push(e);
     const id = hit ? hit.id : null;
     if (e.duplicateOfId !== id) await db.examination.update({ where: { id: e.id }, data: { duplicateOfId: id } });

@@ -14,6 +14,7 @@
     "db:generate": "npm run generate -w @muj/database",
     "db:migrate": "npm run migrate -w @muj/database",
     "db:seed": "npm run seed -w @muj/api",
+    "account": "npm run -s account -w @muj/api --",
     "demo": "npm run demo -w @muj/api --",
     "fixtures": "services/ai/.venv/bin/python tests/fixtures/generate.py",
     "build": "npm run build -w @muj/api && npm run build -w @muj/web",

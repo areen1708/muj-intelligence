@@ -306,3 +306,32 @@ def test_a_star_is_not_the_article():
     topics = [dict(id="a", name="A* algorithm", aliases=["A*", "A"]), dict(id="b", name="Semantic networks", aliases=[])]
     hits = lambda t: set(sem.topic_hits(sem.tokens(t), topics))
     assert hits("A bag contains a red ball") == set() and hits("Contrast between A* and AO*.") == {"a"} and hits("How is a heuristic related to A*?") == {"a"}
+
+
+def test_a_linked_picture_is_not_fetched_while_converting(tmp_path):
+    """Opening an uploaded document must not make requests from inside the network."""
+    import http.server, io, threading
+    import docx
+    from docx.opc.constants import RELATIONSHIP_TYPE as RT
+    from PIL import Image
+    from app.extract import to_pdf
+    hits = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path); self.send_error(404)
+        do_HEAD = do_OPTIONS = do_PROPFIND = do_GET
+
+        def log_message(self, *a): pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    png = io.BytesIO(); Image.new("RGB", (40, 40), "red").save(png, "PNG"); png.seek(0)
+    d = docx.Document(); d.add_paragraph("Deadlock notes"); d.add_picture(png)
+    rid = d.part.relate_to(f"http://127.0.0.1:{srv.server_port}/leak.png", RT.IMAGE, is_external=True)
+    ns, blip = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}", d.element.body.xpath(".//a:blip")[0]
+    del blip.attrib[ns + "embed"]; blip.set(ns + "link", rid)
+    out = io.BytesIO(); d.save(out)
+    assert to_pdf(out.getvalue(), "docx").startswith(b"%PDF")
+    srv.shutdown()
+    assert hits == []

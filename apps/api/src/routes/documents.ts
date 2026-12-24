@@ -27,7 +27,16 @@ const canManage = (u: AuthUser, r: { ownerId: string | null; visibility: string 
 
 const year = z.string().regex(/^20\d\d-\d\d$/, "Use the form 2024-25").refine((y) => (Number(y.slice(0, 4)) + 1) % 100 === Number(y.slice(5)), "The two years must be consecutive");
 const empty = <S extends z.ZodType>(s: S) => z.preprocess((v) => (v === "" ? undefined : v), s.optional());
-route("post", "/uploads", { tag: T, summary: "Upload documents (multipart, field `files`). Private unless your role allows sharing.", pre: [files.array("files", 20)], body: z.object({ subjectId: z.string(), category: z.enum(ResourceCategory), title: empty(z.string().max(200)), examType: empty(z.enum(ExamType)), academicYear: empty(year), facultyName: empty(z.string().max(120)), visibility: z.enum(["PRIVATE", "PENDING", "PUBLIC"]).default("PRIVATE"), replaceResourceId: empty(z.string()), attribution: empty(z.string().max(300)) }) }, async ({ req, user, body }) => {
+/** Students share one disk. Checked before the body is read, so an oversized request never reaches memory. */
+const quota = async (req: any, _res: unknown, next: (e?: unknown) => void) => {
+  try {
+    if (atLeast(req.user, "CONTRIBUTOR")) return next();
+    const used = (await db.resourceVersion.aggregate({ where: { resource: { ownerId: req.user.id } }, _sum: { sizeBytes: true } }))._sum.sizeBytes ?? 0, max = cfg.STUDENT_STORAGE_MB * 1048576, size = Number(req.get("content-length"));
+    if (!Number.isFinite(size)) throw new HttpError(411, "LENGTH_REQUIRED", "The size of the upload is unknown");
+    next(used + size > max ? new HttpError(413, "QUOTA", `Your uploads can take at most ${cfg.STUDENT_STORAGE_MB} MB together. Delete some first.`) : undefined);
+  } catch (e) { next(e); }
+};
+route("post", "/uploads", { tag: T, summary: "Upload documents (multipart, field `files`). Private unless your role allows sharing.", pre: [quota, files.array("files", 20)], body: z.object({ subjectId: z.string(), category: z.enum(ResourceCategory), title: empty(z.string().max(200)), examType: empty(z.enum(ExamType)), academicYear: empty(year), facultyName: empty(z.string().max(120)), visibility: z.enum(["PRIVATE", "PENDING", "PUBLIC"]).default("PRIVATE"), replaceResourceId: empty(z.string()), attribution: empty(z.string().max(300)) }) }, async ({ req, user, body }) => {
   const list = (req.files as Express.Multer.File[]) ?? []; if (!list.length) throw bad("Choose at least one file");
   if (body.replaceResourceId && list.length > 1) throw bad("Replace a document with exactly one file");
   const { attribution, ...meta } = body, out: (Partial<UploadResult> & { file: string; error?: string })[] = [];

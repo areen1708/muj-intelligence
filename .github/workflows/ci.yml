@@ -44,5 +44,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -f infrastructure/docker/api.Dockerfile .
-      - run: docker build -f infrastructure/docker/ai.Dockerfile .
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: echo "127.0.0.1 beta.localhost" | sudo tee -a /etc/hosts
+      - run: bash tests/deploy/run.sh # builds both images, then starts, checks, backs up and restarts the production stack

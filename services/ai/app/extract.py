@@ -42,6 +42,14 @@ class ExtractionError(Exception):
     """A problem with the document itself; the message is safe to show to users."""
 
 
+# Documents may link to pictures or files elsewhere. Without this LibreOffice would fetch them from inside our network.
+NO_REMOTE = """<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="BlockUntrustedRefererLinks" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>
+</oor:items>"""
+
+
 def soffice() -> str:
     for c in ("soffice", "libreoffice", "/Applications/LibreOffice.app/Contents/MacOS/soffice"):
         if p := shutil.which(c):
@@ -75,6 +83,9 @@ def to_pdf(data: bytes, ext: str) -> bytes:
     with tempfile.TemporaryDirectory() as td:
         src = Path(td) / f"in.{ext}"
         src.write_bytes(data)
+        user = Path(td) / "profile" / "user"
+        user.mkdir(parents=True)
+        (user / "registrymodifications.xcu").write_text(NO_REMOTE)
         # Hidden slides are exported too, so slide N is always PDF page N.
         flt = 'pdf:impress_pdf_Export:{"ExportHiddenSlides":{"type":"boolean","value":"true"}}' if ext.startswith("ppt") else "pdf"
         try:

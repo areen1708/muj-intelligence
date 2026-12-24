@@ -25,6 +25,7 @@ export function createApp() {
   const app = express(), origins = cfg.WEB_ORIGIN.split(",");
   app.disable("x-powered-by"); app.set("trust proxy", cfg.TRUST_PROXY);
   app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'", "'wasm-unsafe-eval'"], workerSrc: ["'self'", "blob:"], imgSrc: ["'self'", "data:", "blob:"], styleSrc: ["'self'", "'unsafe-inline'"], fontSrc: ["'self'", "data:"], connectSrc: ["'self'"], objectSrc: ["'none'"], frameAncestors: ["'none'"], upgradeInsecureRequests: cfg.COOKIE_SECURE ? [] : null } }, strictTransportSecurity: cfg.COOKIE_SECURE }));
+  app.use((_q, res, next) => { res.set("X-Robots-Tag", "noindex, nofollow"); next(); });
   app.use(cors({ origin: origins, credentials: true })); app.use(cookieParser());
   app.use("/api", rateLimit({ windowMs: 60_000, limit: cfg.NODE_ENV === "test" ? 100_000 : 600, standardHeaders: true, legacyHeaders: false, message: { error: { code: "RATE_LIMITED", message: "Too many requests. Please wait a minute." } } }));
   // Second CSRF defence next to SameSite cookies: a browser always sends Origin with a cross-site write.

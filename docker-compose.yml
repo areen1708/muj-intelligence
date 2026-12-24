@@ -10,7 +10,7 @@ services:
   ai:
     build: { context: ., dockerfile: infrastructure/docker/ai.Dockerfile }
     environment: { AI_SERVICE_TOKEN: "${AI_SERVICE_TOKEN:?copy .env.example to .env and set AI_SERVICE_TOKEN}" }
-    networks: [default]
+    networks: [inner] # no way out: uploaded documents are opened here
     read_only: true
     tmpfs: ["/tmp"]
     cap_drop: [ALL]
@@ -25,7 +25,9 @@ services:
       STORAGE_DIR: /app/storage
       WEB_ORIGIN: "${PUBLIC_URL:-http://localhost:4000}"
       API_PORT: "4000"
+    networks: [default, inner]
     ports: ["127.0.0.1:4000:4000"]
     volumes: ["files:/app/storage"]
     depends_on: { db: { condition: service_healthy }, ai: { condition: service_healthy } }
 volumes: { db: {}, files: {} }
+networks: { inner: { internal: true } }

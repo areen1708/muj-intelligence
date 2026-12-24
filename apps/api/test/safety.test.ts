@@ -79,3 +79,7 @@ describe("module names", () => {
   const all = ["Introduction to Computer Networking Concepts", "Physical Layer", "Data Link Layer", "Network Layer", "Transport Layer"].map((title) => ({ title }));
   it.each([["Link Layer", "Data Link Layer"], ["Introduction", "Introduction to Computer Networking Concepts"], ["NETWORK LAYER", "Network Layer"], ["Layer", undefined], ["Wireless LAN", undefined]])("%s is %s", (a, b) => { expect(sameModule(a, all)?.title).toBe(b); });
 });
+describe("starting on a public address", () => {
+  const good = { WEB_ORIGIN: "https://study.example", COOKIE_SECURE: true, SIGNUP_CODE: "a1b2c3d4e5f6", ADMIN_PASSWORD: "long-and-own-password", DATABASE_URL: "postgresql://muj:s3cret@db/muj" };
+  it.each([["complete", {}, 0], ["plain cookies", { COOKIE_SECURE: false }, 1], ["open sign-up", { SIGNUP_CODE: undefined }, 1], ["example password", { ADMIN_PASSWORD: "change-this-password" }, 1], ["default database password", { DATABASE_URL: "postgresql://muj:muj@db/muj" }, 1], ["no https", { WEB_ORIGIN: "http://study.example" }, 1], ["everything wrong on a laptop", { WEB_ORIGIN: "http://localhost:5173,http://127.0.0.1:4000", COOKIE_SECURE: false, SIGNUP_CODE: undefined }, 0]])("%s", async (_n, x, count) => { const { unsafe } = await import("../src/config.ts"); expect(unsafe({ ...good, ...x })).toHaveLength(count); });
+});

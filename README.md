@@ -18,7 +18,7 @@ To start with the Semester 4 course material already in the app, use this instea
 ./start.sh --materials
 ```
 
-The files come from the release `course-materials-v1` of this repository. While that release is a draft, only people with write access can see it, so run `gh auth login` once. Files you already have can go into a folder named `course-materials` instead. What is expected is listed in `infrastructure/course-materials.json`. Running it again skips what is already there.
+Put the files into a folder named `course-materials` first; Git ignores it. **Never add course material to this public repository or to a published release.** Only a draft release named `course-materials-v1` is private: people with write access can fetch it after `gh auth login`. What is expected is listed in `infrastructure/course-materials.json`. Running it again skips what is already there.
 
 It also works on Debian/Ubuntu once the packages it names are installed. Then sign in and add your material:
 
@@ -96,4 +96,4 @@ Everything except freely written explanations. Extraction, statistics, the reade
 
 ## Documents
 
-[Student guide](docs/STUDENT_GUIDE.md) · [Admin guide](docs/ADMIN_GUIDE.md) · [Developer learning guide](docs/LEARNING_GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [API](docs/API.md) · [Deployment](docs/DEPLOYMENT.md) · [AI usage and cost](docs/AI_USAGE.md) · [Measured accuracy](docs/EVALUATION.md) · [Known limitations](docs/LIMITATIONS.md) · [Progress log](DEVELOPMENT_PROGRESS.md)
+[Student guide](docs/STUDENT_GUIDE.md) · [Admin guide](docs/ADMIN_GUIDE.md) · [Developer learning guide](docs/LEARNING_GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [API](docs/API.md) · [Deployment](docs/DEPLOYMENT.md) · [Security audit](SECURITY_AUDIT.md) · [AI usage and cost](docs/AI_USAGE.md) · [Measured accuracy](docs/EVALUATION.md) · [Known limitations](docs/LIMITATIONS.md) · [Progress log](DEVELOPMENT_PROGRESS.md)

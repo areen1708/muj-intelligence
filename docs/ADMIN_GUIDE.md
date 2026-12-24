@@ -12,6 +12,8 @@ Share only material you are allowed to share. Files that students can find onlin
 
 ## Importing many files
 - **ZIP**: subject, type and year are read from names, for example `DAA/PYQ/ETE_2024-25.pdf` or `CSC2202/PYQ/ETE_2024-25.pdf`. OS, DAA, CN, AI, TRW and the full subject names are understood; add "Lab" for the lab courses. If a course code is present, it wins.
+- **Solved papers**: name them with "solution", "solved" or "solns". Printed answers then appear under each question, and a paper that is also there unsolved is counted once.
+- **Handouts of other years or courses**: the newest handout of the subject decides the syllabus. Topics of a related course's handout are kept as "outside the current syllabus", so its papers can still be sorted by topic.
 - **CSV or JSON manifest**: columns `filename,url,authorised` and optionally `courseCode,category,examType,academicYear,title,faculty`. A row downloads only if `authorised` is `yes` **and** its host is allowed under Scoring. Rows without `yes` are recorded in the import log as links and nothing is downloaded.
 - **Google Drive**: set `GOOGLE_DRIVE_API_KEY`, then paste a link-shared folder. It can check daily or weekly.
 

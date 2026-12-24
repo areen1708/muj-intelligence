@@ -10,6 +10,8 @@ import { removeResource } from "../services/uploads.ts";
 
 const limit = rateLimit({ windowMs: 15 * 60_000, limit: cfg.NODE_ENV === "test" ? 10_000 : 20, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false, message: { error: { code: "RATE_LIMITED", message: "Too many attempts. Please wait a few minutes." } } });
 const email = z.email().max(200).transform((s) => s.toLowerCase());
+/** Signing in also accepts a numeric ID, which an operator may set as the administrator's name. Students register with an email. */
+const login = z.union([email, z.string().trim().regex(/^\d{6,15}$/)]);
 const password = z.string().min(10, "Use at least 10 characters").max(72); // bcrypt ignores everything after 72 bytes
 const same = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
 const me = async (id: string) => db.user.findUniqueOrThrow({ where: { id }, select: { id: true, email: true, name: true, role: true, allowExternalAi: true, language: true, createdAt: true, enrolments: { select: { subjectId: true } } } });
@@ -22,7 +24,7 @@ route("post", "/auth/register", { tag: "Account", summary: "Create a student acc
   const u = await db.user.create({ data: { email: body.email, name: body.name, passwordHash: await hashPassword(body.password), universityId: uni?.id, enrolments: { create: uni?.subjects.map((s) => ({ subjectId: s.id })) ?? [] } } });
   await startSession(res, u.id); return me(u.id);
 });
-route("post", "/auth/login", { tag: "Account", summary: "Sign in", public: true, pre: [limit], body: z.object({ email, password: z.string().max(200) }) }, async ({ body, res }) => {
+route("post", "/auth/login", { tag: "Account", summary: "Sign in", public: true, pre: [limit], body: z.object({ email: login, password: z.string().max(200) }) }, async ({ body, res }) => {
   const u = await db.user.findUnique({ where: { email: body.email } });
   if (!(await checkPassword(body.password, u?.passwordHash))) throw new HttpError(401, "BAD_CREDENTIALS", "Email or password is incorrect");
   await db.session.deleteMany({ where: { userId: u!.id, expiresAt: { lt: new Date() } } });

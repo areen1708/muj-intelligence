@@ -8,7 +8,7 @@ export function Auth() {
   return <main className="grid min-h-dvh place-items-center p-4"><form className="enter w-full max-w-sm space-y-4 rounded-2xl border bg-raise p-6 shadow-card sm:p-8" onSubmit={async (e) => { e.preventDefault(); setErr(""); setBusy(true); const f = Object.fromEntries(new FormData(e.currentTarget)); try { const u = await api.post(`/auth/${reg ? "register" : "login"}`, f); setSession(c, u); if (location.pathname === "/login") nav("/"); } catch (x: any) { setErr(x.message); } finally { setBusy(false); } }}>
     <div className="space-y-1.5 pb-2"><img src="/icon.svg" alt="" className="mb-4 size-9" /><h1>{reg ? "Create your account" : "Sign in to MUJ Intelligence"}</h1><p className="text-sm text-sub">Exam preparation for B.Tech CSE, Semester 4. An independent student project, not run by MUJ.</p></div>
     {reg && <Field label="Name"><Input name="name" autoComplete="name" required maxLength={80} /></Field>}
-    <Field label="Email"><Input name="email" type="email" autoComplete="email" required /></Field>
+    <Field label="Email"><Input name="email" type={reg ? "email" : "text"} autoComplete={reg ? "email" : "username"} autoCapitalize="none" spellCheck={false} required /></Field>
     <Field label="Password" hint={reg ? "At least 10 characters" : undefined}><Input name="password" type="password" autoComplete={reg ? "new-password" : "current-password"} minLength={reg ? 10 : undefined} required /></Field>
     {reg && invite && <Field label="Invite code" hint="From the person who invited you"><Input name="invite" autoComplete="off" autoCapitalize="none" spellCheck={false} required /></Field>}
     {err && <p role="alert" className="text-sm text-bad">{err}</p>}

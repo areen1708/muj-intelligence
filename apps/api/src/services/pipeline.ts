@@ -100,8 +100,17 @@ async function saveQuestions(versionId: string, r: { id: string; title: string; 
   return warnings.filter((w) => !/derived from the exam date/.test(w)); // kept on the paper itself, but nothing to review
 }
 
+/** Does this first page belong to the subject itself, rather than to a related course with another code and name? */
+function ownHandout(subject: { code: string; name: string; previousCodes: string[] }, firstPage: string) {
+  const codes = [...firstPage.matchAll(/\b([A-Z]{2,3})\s?-?\s?(\d{4})\b/g)].map((m) => m[1] + m[2]);
+  const plain = (t: string) => t.toLowerCase().replace(/&/g, "and").replace(/^.*course (name|title)\s*:/, "").replace(/[^a-z]+/g, " ").replace(/s\b/g, "").trim();
+  return !codes.length || codes.some((c) => c === subject.code || subject.previousCodes.includes(c)) || firstPage.split(/[\n|]/).some((t) => plain(t) === plain(subject.name));
+}
 /** Last year's handout stays readable, but it must not undo the syllabus of a newer one, whichever is processed first. A handout without a year counts as the oldest. */
-const newerHandout = (r: { id: string; subjectId: string; academicYear: string | null }) => db.resource.findFirst({ where: { subjectId: r.subjectId, category: "HANDOUT", visibility: "PUBLIC", id: { not: r.id }, academicYear: { gt: r.academicYear ?? "" }, currentVersion: { status: { in: ["READY", "NEEDS_REVIEW"] } } }, select: { id: true } });
+async function newerHandout(r: { id: string; subjectId: string; academicYear: string | null; subject: { code: string; name: string; previousCodes: string[] } }) {
+  const later = await db.resource.findMany({ where: { subjectId: r.subjectId, category: "HANDOUT", visibility: "PUBLIC", id: { not: r.id }, academicYear: { gt: r.academicYear ?? "" }, currentVersion: { status: { in: ["READY", "NEEDS_REVIEW"] } } }, select: { currentVersion: { select: { pages: { where: { number: 1 }, select: { text: true } } } } } });
+  return later.some((x) => ownHandout(r.subject, x.currentVersion?.pages[0]?.text ?? ""));
+}
 
 /** Merge a handout into the topic tree. Topics missing from the newest handout become legacy, never deleted,
  *  so historical questions keep their mapping. Admin-created topics are left alone. */
@@ -110,8 +119,7 @@ async function saveSyllabus(subjectId: string, curriculumVersionId: string | nul
   if (!s.modules.length) return s.warnings;
   const subject = await db.subject.findUniqueOrThrow({ where: { id: subjectId } });
   // The handout of a related course (another code) adds its topics as "outside the current syllabus": its papers can then be sorted by topic without changing what has to be studied.
-  const plain = (t: string) => t.toLowerCase().replace(/&/g, "and").replace(/[^a-z]+/g, " ").replace(/s\b/g, "").trim();
-  const own = !s.courseCodes.length || s.courseCodes.some((c) => c === subject.code || subject.previousCodes.includes(c)) || pages.slice(0, 1).some((p) => p.blocks.some((b) => b.text.split("|").some((t) => plain(t) === plain(subject.name))));
+  const own = ownHandout(subject, pages[0]?.text ?? "");
   await db.$transaction(async (tx) => {
     const seenT = new Set<string>(), seenM = new Set<string>();
     let order = 0;

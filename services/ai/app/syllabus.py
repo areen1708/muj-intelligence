@@ -174,8 +174,7 @@ def parse_syllabus(pages: list[dict]) -> dict:
                 x["lectures"] = sorted({n for nums, txt in plan if f" {x['key']} " in f" {key(txt)} " for n in nums})
     names = {x["key"]: x["name"] for m in out for t in m["topics"] for x in [t, *t["children"]]}
     deps = [dict(topic=names[key(a)], prerequisite=names[key(b)]) for a, bs in CURATED["prerequisites"].items() for b in bs if key(a) in names and key(b) in names]
-    codes = sorted({a + b for a, b in re.findall(r"\b([A-Z]{2,3})\s?-?\s?(\d{4})\b", " ".join(lines[:60]))})
-    return dict(modules=out, courseCodes=codes, outcomes=outcomes, dependencies=deps, warnings=[] if out else ["No syllabus was recognised in this handout, so the topic list was left as it is"])
+    return dict(modules=out, outcomes=outcomes, dependencies=deps, warnings=[] if out else ["No syllabus was recognised in this handout, so the topic list was left as it is"])
 
 
 def curated_aliases(name: str, have: list[str]) -> list[dict]:

@@ -290,7 +290,6 @@ def test_syllabus_with_headings_before_colons():
     text = ("Course: Computer Networks\nCourse Code: CSE3101\nE. Syllabus: Introduction, History of Networks, Application Layer: Basic Protocols, Transport Layer: Services, Reliable Design Concepts. "
             "PerformanceAnalysis: Time Complexity, predicate logic Greedy Strategy: Introduction, Knapsack Problem. F. REFERENCES 1. Kurose")
     r = parse_syllabus([dict(number=1, blocks=[dict(text=t) for t in text.split("\n")])])
-    assert r["courseCodes"] == ["CSE3101"]
     assert [(m["title"], [t["name"] for t in m["topics"]]) for m in r["modules"]] == [("Introduction", ["History of Networks"]), ("Application Layer", ["Basic Protocols"]), ("Transport Layer", ["Transport Layer services", "Reliable Design Concepts"]),
         ("Performance Analysis", ["Time Complexity", "Predicate logic"]), ("Greedy Strategy", ["Introduction to greedy Strategy", "Knapsack Problem"])]
 

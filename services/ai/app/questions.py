@@ -375,7 +375,7 @@ def _table_paper(pages) -> dict | None:
                 blank = grp
         for q in blank if fill else []:
             q["marks"] = [(fill, 0, 1)]
-    inline = {id(q): sum(float(x) for x in re.findall(r"[\[(]\s*(\d{1,2})\s*marks?\s*[\])]", " ".join(l["text"] for l in q["lines"]), re.I)) for q in qs}
+    inline = {id(q): sum(float(x) for x in re.findall(r"[\[({]\s*(\d{1,2})\s*marks?\s*[\])}]", " ".join(l["text"] for l in q["lines"]), re.I)) for q in qs}
     if sum(v > 0 for v in inline.values()) * 2 > len(qs):  # "(2 marks)" at the end of each question; the column then only holds section totals
         for q in qs:
             if inline[id(q)]:

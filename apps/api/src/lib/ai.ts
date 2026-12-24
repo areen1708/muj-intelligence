@@ -50,7 +50,7 @@ export const ai = {
   parseQuestions: (pages: PPage[], source: string) =>
     post<{ meta: Record<string, any>; questions: PQuestion[]; choiceRules: Record<string, { pick: number; evidence: string }>; sections: any[]; warnings: string[]; obtained: number }>("/parse-questions", { pages, source }),
   parseSyllabus: (pages: PPage[]) =>
-    post<{ modules: { number: number; title: string; topics: PTopic[] }[]; courseCodes: string[]; outcomes: any[]; dependencies: { topic: string; prerequisite: string }[]; warnings: string[] }>("/parse-syllabus", { pages }),
+    post<{ modules: { number: number; title: string; topics: PTopic[] }[]; outcomes: any[]; dependencies: { topic: string; prerequisite: string }[]; warnings: string[] }>("/parse-syllabus", { pages }),
   embed: async (texts: string[]) => (texts.length ? (await post<{ vectors: number[][] }>("/embed", { texts })).vectors : []),
   normalise: async (texts: string[]) => (await post<{ keys: string[] }>("/normalise", { texts })).keys,
   assignTopics: async (questions: BankQuestion[], topics: BankTopic[]) =>

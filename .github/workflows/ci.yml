@@ -40,7 +40,8 @@ jobs:
         if: failure()
         with: { name: test-results, path: test-results }
   images:
-    runs-on: ubuntu-24.04
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm] } } # free servers are often ARM
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4

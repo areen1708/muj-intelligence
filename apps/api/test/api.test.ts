@@ -73,6 +73,19 @@ describe("accounts", () => {
       const over = await ask(alice, "What is thrashing and paging", true); expect(over.engine).toBe("extractive"); expect(over.meta.notes.join()).toContain("today"); expect(calls).toBe(1);
     } finally { Object.assign(cfg, { LLM_PROVIDER: "none", LLM_MODEL: "", LLM_INPUT_USD_PER_MTOK: 0, AI_DAILY_LIMIT: 10 }); vi.unstubAllGlobals(); }
   });
+  it("an administrator can give a student a new password, not another administrator", async () => {
+    const carol = await agent("carol@t.test"), u = await db.user.findUniqueOrThrow({ where: { email: "carol@t.test" } }), boss = await db.user.findUniqueOrThrow({ where: { email: "admin@t.test" } });
+    expect((await alice.post(`/api/v1/admin/users/${u.id}/reset-password`)).status).toBe(403); await admin.post(`/api/v1/admin/users/${boss.id}/reset-password`).expect(403);
+    const { password } = (await admin.post(`/api/v1/admin/users/${u.id}/reset-password`).expect(200)).body.data;
+    await request(app).post("/api/v1/auth/login").send({ email: "carol@t.test", password }).expect(200); expect((await carol.get("/api/v1/bookmarks")).status).toBe(401);
+    await db.user.delete({ where: { id: u.id } });
+  });
+  it("moves the database and every file from another installation", async () => {
+    const { move } = await import("../src/services/move.ts"), { backup } = await import("../src/services/backup.ts"), { LocalStorage, storage } = await import("../src/lib/storage.ts"), { cp, mkdtemp, rm } = await import("node:fs/promises"), { storageDir } = await import("../src/config.ts"), { tmpdir } = await import("node:os"), path = await import("node:path");
+    await backup(); const dir = await mkdtemp(path.join(tmpdir(), "old-")); await cp(storageDir, dir, { recursive: true });
+    const v = await db.resourceVersion.findFirstOrThrow({ orderBy: { id: "asc" } }); await storage.remove(v.storageKey); const users = await db.user.count(); await db.user.create({ data: { email: "gone@t.test", name: "g", passwordHash: "x" } });
+    const r = await move(new LocalStorage(dir)); expect(r.missing).toEqual([]); expect(r.files).toBeGreaterThan(3); expect(await db.user.count()).toBe(users); expect((await storage.get(v.storageKey)).length).toBeGreaterThan(0); await rm(dir, { recursive: true });
+  });
   it("a database backup brings back every row", async () => {
     const { backup, restore } = await import("../src/services/backup.ts"), count = async () => [await db.user.count(), await db.question.count(), await db.documentPage.count(), (await db.$queryRaw<{ n: bigint }[]>`SELECT count(embedding) n FROM "DocumentPage"`)[0].n];
     const before = await count(), one = await db.question.findFirstOrThrow({ orderBy: { id: "asc" } }); await backup("backups/test.json.gz");

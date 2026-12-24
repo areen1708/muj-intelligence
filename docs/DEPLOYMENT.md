@@ -59,6 +59,14 @@ mkdir -p storage && tar xzf storage.tgz -C storage
 
 With Docker, stop `app`, recreate the database (`docker compose exec db dropdb -U muj muj`, then `createdb` the same way), pipe `db.dump` into `docker compose exec -T db pg_restore -U muj --no-owner -d muj`, and unpack `storage.tgz` into the `files` volume.
 
+## A free server (Oracle Cloud Always Free)
+1. Create the account and an Ubuntu 24.04 instance, shape VM.Standard.A1.Flex (ARM). In its virtual network, allow incoming TCP 80 and 443.
+2. Make a free name at duckdns.org and point it at the server's public address.
+3. On the server: `git clone https://github.com/areen1708/muj-intelligence && cd muj-intelligence && sudo bash infrastructure/scripts/server-setup.sh`
+4. To bring the data from Railway: restart the app there, wait five minutes for its backup, then run `sudo bash infrastructure/scripts/server-move.sh`.
+
+Check Oracle's current Always Free limits and terms before relying on it.
+
 ## Railway
 Three services from this repository's `main` branch, without a server of your own. What differs from the Docker setup above:
 

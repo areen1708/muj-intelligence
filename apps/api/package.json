@@ -11,6 +11,7 @@
     "seed": "tsx src/scripts/seed.ts",
     "account": "tsx src/scripts/account.ts",
     "restore": "tsx src/scripts/restore.ts",
+    "move": "tsx src/scripts/move.ts",
     "demo": "tsx src/scripts/demo.ts",
     "test": "vitest run"
   },

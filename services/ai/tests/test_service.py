@@ -335,3 +335,14 @@ def test_a_linked_picture_is_not_fetched_while_converting(tmp_path):
     assert to_pdf(out.getvalue(), "docx").startswith(b"%PDF")
     srv.shutdown()
     assert hits == []
+
+
+def test_memory_is_given_back_after_every_document(monkeypatch):
+    """It is kept between documents otherwise, and the next conversion no longer fits on a small server."""
+    from app import main
+    monkeypatch.setattr(main, "TOKEN", "")
+    shrunk, real = [], pymupdf.TOOLS.store_shrink
+    monkeypatch.setattr(pymupdf.TOOLS, "store_shrink", lambda percent: (shrunk.append(percent), real(percent))[1])
+    send = lambda name, data: TestClient(main.app).post("/extract", files={"file": (name, data)}, data={"ext": name.rsplit(".")[-1]}).status_code
+    assert send("a.txt", b"Paging divides memory into frames of a fixed size.") == 200 and shrunk == [100]
+    assert send("a.pdf", b"not a pdf") != 200 and shrunk == [100, 100]  # also when the document cannot be read

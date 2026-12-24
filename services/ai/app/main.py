@@ -47,8 +47,11 @@ def health():
 @app.post("/extract", dependencies=Auth)
 def extract(file: Annotated[UploadFile, File()], ext: Annotated[str, Form()]):
     data = file.file.read()
-    pdf = ex.to_pdf(data, ext)
-    out = ex.extract(data, ext, pdf)
+    try:
+        pdf = ex.to_pdf(data, ext)
+        out = ex.extract(data, ext, pdf)
+    finally:
+        ex.release()
     out["pdfBase64"] = None if ext == "pdf" else base64.b64encode(pdf).decode()
     return out
 

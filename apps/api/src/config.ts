@@ -31,6 +31,7 @@ const env = z.object({
   OPENAI_BASE_URL: z.string().default("https://api.openai.com/v1"),
   OLLAMA_URL: z.string().default("http://localhost:11434"),
   LLM_MONTHLY_BUDGET_USD: z.coerce.number().default(5),
+  AI_DAILY_LIMIT: z.coerce.number().default(10), // AI answers one student may request per day; administrators are not limited
   LLM_INPUT_USD_PER_MTOK: z.coerce.number().default(0),
   LLM_OUTPUT_USD_PER_MTOK: z.coerce.number().default(0),
   WORKER_CONCURRENCY: z.coerce.number().default(1),

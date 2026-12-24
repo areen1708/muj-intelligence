@@ -60,3 +60,10 @@ export async function llm(feature: string, userId: string, r: LlmRequest): Promi
   finally { held -= hold; }
 }
 export const llmIsLocal = () => { try { return provider()?.local ?? true; } catch { return true; } };
+/** AI answers this student may still request today (the day starts at midnight in India). */
+export async function aiLeft(userId: string, role: string) {
+  if (role === "ADMIN") return cfg.AI_DAILY_LIMIT;
+  const IST = 5.5 * 3600_000, from = new Date(Math.floor((Date.now() + IST) / 864e5) * 864e5 - IST);
+  return Math.max(0, cfg.AI_DAILY_LIMIT - await db.aiUsage.count({ where: { userId, feature: "tutor", ok: true, createdAt: { gte: from } } }));
+}
+export const aiAvailable = () => cfg.LLM_PROVIDER !== "none" && !!cfg.LLM_MODEL;

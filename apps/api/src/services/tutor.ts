@@ -1,18 +1,19 @@
 /** Grounded tutor. Retrieval, statistics, coverage and worked numericals are computed by code.
  *  An LLM (if configured) only rephrases that evidence; without one the same evidence is laid out directly. */
+import { createHash } from "node:crypto";
 import { CATEGORY_LABEL, examName, TUTOR_MODES } from "@muj/shared";
 import { canSee, type AuthUser } from "../lib/auth.ts";
 import { ai } from "../lib/ai.ts";
 import { db } from "../lib/db.ts";
 import { notFound } from "../lib/errors.ts";
 import { completedTopics, coverageFor, subjectAnalytics, type Filters } from "./analytics.ts";
-import { llm, llmIsLocal } from "./llm.ts";
+import { aiAvailable, aiLeft, llm, llmIsLocal } from "./llm.ts";
 import { bankTopics } from "./pipeline.ts";
 import { embedQuery, searchPages, searchQuestions } from "./retrieval.ts";
 import { solve } from "./solvers.ts";
 
 export interface Source { marker: number; label: string; kind: "LECTURE" | "QUESTION" | "HANDOUT" | "SOLUTION"; resourceId: string; versionId: string; page: number; questionId?: string; text: string; private: boolean; title?: string }
-export interface Ask { subjectId: string; message: string; mode: string; language: "hinglish" | "english" | "hindi"; resourceId?: string; page?: number; questionId?: string; topicId?: string; selection?: string; history?: { role: "user" | "assistant"; content: string; private?: boolean }[] }
+export interface Ask { subjectId: string; message: string; mode: string; language: "hinglish" | "english" | "hindi"; resourceId?: string; page?: number; questionId?: string; topicId?: string; selection?: string; history?: { role: "user" | "assistant"; content: string; private?: boolean }[]; ai?: boolean }
 
 const pageInclude = { version: { include: { resource: true } }, blocks: { orderBy: { order: "asc" as const }, select: { kind: true, text: true, correctedText: true } }, topicMappings: true } as const;
 const docName = (r: { title: string; category: string }) => r.title.replace(/^[A-Z]{2,4}\d{4}\s*/, "") || CATEGORY_LABEL[r.category];
@@ -177,8 +178,15 @@ export async function answer(u: AuthUser, a: Ask) {
   // Private files leave this machine only if the user opted in; otherwise they are withheld from an external provider.
   const external = !llmIsLocal() && !u.allowExternalAi, sendable = external ? g.sources.filter((s) => !s.private) : g.sources;
   const withheld = g.sources.length - sendable.length;
-  let text: string | null = null, engine = "extractive", notes: string[] = [];
-  if (sendable.length || computed.length) {
+  let text: string | null = null, engine = "extractive", notes: string[] = [], cacheKey: string | undefined;
+  // The same first question about the same shared pages gets the answer that was already paid for. Anything personal is left out.
+  if (a.ai !== false && aiAvailable() && sendable.length && !a.history?.length && !a.selection && !computed.length && !g.sources.some((s) => s.private)) {
+    cacheKey = createHash("sha256").update(JSON.stringify([a.subjectId, a.message.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), a.mode, a.language, a.resourceId, a.page, a.questionId, a.topicId, g.sources.map((s) => `${s.versionId}:${s.page}:${s.questionId}`)])).digest("hex");
+    const hit = await db.aiMessage.findFirst({ where: { role: "assistant", engine: { not: "extractive" }, createdAt: { gte: new Date(Date.now() - 30 * 864e5) }, meta: { path: ["cacheKey"], equals: cacheKey } }, orderBy: { createdAt: "desc" } });
+    if (hit) { text = hit.content; engine = hit.engine!; }
+  }
+  if (text === null && a.ai !== false && aiAvailable() && !(await aiLeft(u.id, u.role))) notes.push("You have used today's AI answers. They come back tomorrow.");
+  else if (text === null && a.ai !== false && (sendable.length || computed.length)) {
     // Text selected inside a private document is part of that document.
     const secret = external && !!a.selection && !!a.resourceId && !!(await db.resource.findFirst({ where: { id: a.resourceId, visibility: { not: "PUBLIC" } }, select: { id: true } }));
     const p = buildPrompt(secret ? { ...a, selection: undefined } : a, sendable, computed, worked);
@@ -193,5 +201,5 @@ export async function answer(u: AuthUser, a: Ask) {
   if (engine !== "extractive" && !c.used.size && !computed.length) { supported = false; notes.push("This answer cites none of your material, so treat it as general knowledge and verify it."); }
   if (c.invalid) notes.push(`${c.invalid} invalid citation(s) were removed.`);
   if (withheld) notes.push(`${withheld} private document(s) were not sent to the AI provider. You can allow this in Settings.`);
-  return { text: c.text, engine, supported, notes, citations: g.sources.filter((s) => c.used.has(s.marker)), topicIds: g.topicIds };
+  return { text: c.text, engine, supported, notes, cacheKey: engine === "extractive" ? undefined : cacheKey, citations: g.sources.filter((s) => c.used.has(s.marker)), topicIds: g.topicIds };
 }

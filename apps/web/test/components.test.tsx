@@ -7,7 +7,7 @@ import { TopicPanel } from "../src/components/cards.tsx";
 import { Markdown } from "../src/components/Markdown.tsx";
 import { TierBadge } from "../src/components/ui.tsx";
 import { Auth } from "../src/pages/Auth.tsx";
-import { Heatmap, TopicTable } from "../src/pages/Intelligence.tsx";
+import { Heatmap, mostAsked, TopicTable } from "../src/pages/Intelligence.tsx";
 import { useGet } from "../src/lib/api.ts";
 
 const calls: { method: string; url: string; body: any }[] = [];
@@ -38,4 +38,10 @@ it("signing in reaches the running app, and errors are announced", async () => {
   vi.stubGlobal("fetch", ((f) => async (u: string, o: any) => (u.endsWith("/auth/me") ? new Response(JSON.stringify({ data: null })) : f(u, o)))(fetch as any)); show(<Session />);
   await userEvent.type(await screen.findByLabelText("Email"), "a@b.test"); await userEvent.type(screen.getByLabelText("Password"), "x"); await userEvent.click(screen.getByRole("button", { name: "Sign in" })); expect(await screen.findByRole("alert")).toHaveTextContent("wrong");
   vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ data: { name: "Asha" } }))); await userEvent.click(screen.getByRole("button", { name: "Sign in" })); expect(await screen.findByText("in as Asha")).toBeInTheDocument();
+});
+
+it("lists a topic or its subtopics as most asked, never both and never neither", () => {
+  const t = (topicId: string, totalMarks: number, parentId: string | null = null, papers = 1) => ({ topicId, parentId, papers, totalMarks });
+  // TCP was mostly asked directly; routing only through its subtopic; NAT belongs to a topic that was never asked.
+  expect(mostAsked([t("tcp", 140), t("window", 30, "tcp"), t("congestion", 30, "tcp"), t("routing", 61), t("distance", 58, "routing"), t("addressing", 0, null, 0), t("nat", 5, "addressing")]).map((x) => x.topicId)).toEqual(["tcp", "distance", "nat"]);
 });

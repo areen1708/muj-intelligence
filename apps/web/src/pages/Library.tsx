@@ -1,5 +1,5 @@
 import { Download, FileUp, Trash2, Upload } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CATEGORY_LABEL, EXAM_LABEL, examName, LECTURE_CATEGORIES } from "@muj/shared";
 import { api, LIVE, qs, useGet, usePaged, useSend } from "../lib/api.ts";
@@ -22,7 +22,8 @@ export function Subjects() {
 
 const TABS: [string, string][] = [["overview", "Overview"], ["materials", "Materials"], ["pyqs", "PYQs"], ["topics", "Important Topics"], ["bank", "Question Bank"], ["lectures", "Lecture Analysis"], ["assignments", "Assignment Analysis"], ["mocks", "Mock Tests"], ["tutor", "AI Tutor"], ["progress", "Progress"]];
 export function Subject({ me }: { me: any }) {
-  const { id = "", tab: asked = "overview" } = useParams(), tab = TABS.some(([k]) => k === asked) ? asked : "overview", nav = useNavigate(), s = useGet(`/subjects/${id}`), list = useSubjects().data?.find((x) => x.id === id); useTitle(s.data?.name);
+  const { id = "", tab: asked = "overview" } = useParams(), tab = TABS.some(([k]) => k === asked) ? asked : "overview", nav = useNavigate(), s = useGet(`/subjects/${id}`), list = useSubjects().data?.find((x) => x.id === id), { setSubject } = useApp(), known = !!list; useTitle(s.data?.name);
+  useEffect(() => { if (known) setSubject(id); }, [id, known]); // the picker at the top follows the open subject
   return <Load q={s}>{(d) => <><PageHead title={d.name} sub={<>{d.codeConfirmed ? d.code : "Course code not confirmed"} · {d.credits} credits{d.ltp && ` · L-T-P ${d.ltp}`}{d.sourceUrl && <> · <a href={d.sourceUrl} target="_blank" rel="noreferrer" className="underline underline-offset-3">{d.codeConfirmed ? "Official syllabus" : "Scheme document"}</a></>}</>}>{list?.demo && <DemoBadge />}</PageHead>
     <Tabs label="Subject sections" tabs={TABS} value={tab} onChange={(t) => nav(`/subjects/${id}/${t}`)} /><div className="pt-6" key={id + tab}>
       {tab === "overview" && <Overview d={d} />}{tab === "materials" && <Materials subjectId={id} me={me} />}{tab === "pyqs" && <QuestionBrowser subjectId={id} source="EXAM" />}{tab === "topics" && <TopicTable subjectId={id} />}{tab === "bank" && <QuestionBrowser subjectId={id} />}{tab === "lectures" && <Lectures subjectId={id} />}{tab === "assignments" && <Assignments subjectId={id} />}{tab === "mocks" && <MockList subjectId={id} />}{tab === "tutor" && <Chat me={me} subjectId={id} />}{tab === "progress" && <SubjectProgress subjectId={id} />}</div></>}</Load>;

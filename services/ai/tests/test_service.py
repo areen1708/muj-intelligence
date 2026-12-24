@@ -298,3 +298,11 @@ def test_plain_text_file():
     b = "int main() {\n    return 0;\n}\n".encode()
     r = extract(b, "txt", to_pdf(b, "txt"))
     assert r["pageCount"] == 1 and "return 0;" in r["pages"][0]["text"]
+
+
+def test_a_star_is_not_the_article():
+    from app.text import key
+    assert [key(t) for t in ("A* algorithm", "AO*", "A® search", "find a path", "a*b")] == ["astar algorithm", "aostar", "astar search", "find a path", "a b"]
+    topics = [dict(id="a", name="A* algorithm", aliases=["A*", "A"]), dict(id="b", name="Semantic networks", aliases=[])]
+    hits = lambda t: set(sem.topic_hits(sem.tokens(t), topics))
+    assert hits("A bag contains a red ball") == set() and hits("Contrast between A* and AO*.") == {"a"} and hits("How is a heuristic related to A*?") == {"a"}

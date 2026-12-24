@@ -8,7 +8,7 @@ export DOMAIN=beta.localhost ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD="$(r)"
 [ -f .env ] && { echo "This check writes its own .env; run it in a checkout without one."; exit 1; }
 { cat .env.example; for v in DOMAIN ADMIN_EMAIL ADMIN_PASSWORD SIGNUP_CODE POSTGRES_PASSWORD AI_SERVICE_TOKEN; do echo "$v=${!v}"; done; } > .env
 dc() { docker compose -p muj-check -f docker-compose.yml -f docker-compose.prod.yml ${CHECK_OVERRIDE:+-f "$CHECK_OVERRIDE"} "$@"; }
-trap 'c=$?; [ $c = 0 ] || dc logs --tail 60; dc down -v >/dev/null 2>&1; rm -f .env; rm -rf "$T" 2>/dev/null; exit $c' EXIT
+trap 'c=$?; [ $c = 0 ] || dc logs --tail 60; dc down -v >/dev/null 2>&1 || true; rm -f .env; rm -rf "$T" 2>/dev/null || true; exit $c' EXIT
 wait_up() { for _ in $(seq 60); do curl -fsS --cacert "$T/ca.crt" "https://$DOMAIN/api/health" 2>/dev/null | grep -q '"ok":true' && return; sleep 2; done; echo "The app did not answer"; return 1; }
 
 dc up -d --wait ${CHECK_BUILD---build}

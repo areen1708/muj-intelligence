@@ -1,0 +1,125 @@
+{
+  "repository": "areen1708/muj-intelligence",
+  "release": "course-materials-v1",
+  "zips": [
+    {
+      "name": "Artificial-Intelligence.zip",
+      "bytes": 26816645,
+      "sha256": "df5ec3074e44db0b9e1460b6c92ea23b7f1e6f52df619a97b448f22784a2c491",
+      "files": 22
+    },
+    {
+      "name": "Computer-Networks.zip",
+      "bytes": 55916066,
+      "sha256": "374695a2891656352e532b3b27eeb7df0e8c5b7dcb30e80bb07867361f94bae2",
+      "files": 33
+    },
+    {
+      "name": "Design-and-Analysis-of-Algorithms.zip",
+      "bytes": 30445209,
+      "sha256": "b760ef5dcea752b269eca359c207b25beb567198ca0be4f74de14481d3afb96d",
+      "files": 40
+    },
+    {
+      "name": "Operating-Systems-part1.zip",
+      "bytes": 53021295,
+      "sha256": "1ff23a2f635ba969ed37264a2c36cbb48a466ad1c421b6d6d774fa7d07553a8e",
+      "files": 57
+    },
+    {
+      "name": "Operating-Systems-part2.zip",
+      "bytes": 62252051,
+      "sha256": "441447c752522f89b25d5827bea54fc05baffdf17b0efdc6f35d20335abc9c60",
+      "files": 21
+    },
+    {
+      "name": "Operating-Systems-part3.zip",
+      "bytes": 7941493,
+      "sha256": "3dec80ae3972d45adb5aee9ed83462b3989df838acb50d297c272a86ab284c98",
+      "files": 11
+    }
+  ],
+  "large": [
+    {
+      "name": "Sonakshi_Arora_-_DAA_Notes.pdf",
+      "bytes": 29362050,
+      "subject": "CSC2202",
+      "category": "FACULTY_NOTES",
+      "drive": "https://drive.google.com/file/d/1Rncz_oIJ6bRGhnKYjLriK5UVk2HKn5sM/view"
+    },
+    {
+      "name": "Book Data Communications and Networking By Behrouz A.Forouzan.pdf",
+      "bytes": 25501157,
+      "subject": "CSC2203",
+      "category": "REFERENCE",
+      "drive": "https://drive.google.com/file/d/18e-sN2dousK6_o-JS3t9PP06K0sRBtWe/view"
+    },
+    {
+      "name": "Data Link Layer Dr Lamba.pptx",
+      "bytes": 22770018,
+      "subject": "CSC2203",
+      "category": "LECTURE_PPT",
+      "drive": "https://drive.google.com/file/d/1AE6Nllna6iJQQrvGJmO_mPTuspsBKmli/view"
+    },
+    {
+      "name": "CSE3121_Lec_28-30.pdf",
+      "bytes": 10853602,
+      "subject": "CSC2204",
+      "category": "LECTURE_PDF",
+      "drive": "https://drive.google.com/file/d/1h3ytiNpZrKTc9gUMnyaDKiTiHX2MtPNH/view"
+    },
+    {
+      "name": "Abraham Silberschatz-Operating System Concepts (9th,2012_12).pdf",
+      "bytes": 18598966,
+      "subject": "CSC2201",
+      "category": "REFERENCE",
+      "drive": "https://drive.google.com/file/d/1u_ij03MAQErVrfIVkyPkjbW5u96h3EIA/view"
+    },
+    {
+      "name": "unix-shell-programming.pdf",
+      "bytes": 52966686,
+      "subject": "CSC2232",
+      "category": "REFERENCE",
+      "drive": "https://drive.google.com/file/d/1t9SUVe5skpINvrkGVMpJwLdQypRfvkW_/view"
+    },
+    {
+      "name": "Galvin 9th Edition.pdf",
+      "bytes": 14391238,
+      "subject": "CSC2201",
+      "category": "REFERENCE",
+      "drive": "https://drive.google.com/file/d/1IM2OFoCfR3DbmfxHmih6z35ve2pUCdH7/view"
+    }
+  ],
+  "expected": {
+    "CSC2201": {
+      "materials": 73,
+      "papers": 20,
+      "questions": 258
+    },
+    "CSC2202": {
+      "materials": 39,
+      "papers": 14,
+      "questions": 152
+    },
+    "CSC2203": {
+      "materials": 33,
+      "papers": 9,
+      "questions": 117
+    },
+    "CSC2204": {
+      "materials": 22,
+      "papers": 9,
+      "questions": 96
+    },
+    "CSC2230": {
+      "materials": 1,
+      "papers": 0,
+      "questions": 0
+    },
+    "CSC2232": {
+      "materials": 16,
+      "papers": 0,
+      "questions": 0
+    }
+  }
+}

@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Starts MUJ Intelligence with one command. The first run installs what is missing and creates the database;
 # later runs just start the app. Safe to run again. macOS with Homebrew, or Debian/Ubuntu.
+# ./start.sh --materials also collects the course material, imports it and checks the counts.
 set -euo pipefail
 cd "$(dirname "$0")"
+MATERIALS=0
+case "${1:-}" in "") ;; --materials) MATERIALS=1 ;; *) echo "Usage: ./start.sh [--materials]"; exit 2 ;; esac
 say() { printf '\n== %s\n' "$*"; }
 
 if [ "$(uname)" = Darwin ]; then
@@ -39,6 +42,12 @@ fi
 { [ package-lock.json -nt node_modules/.package-lock.json ] || [ services/ai/requirements.txt -nt services/ai/.venv/pyvenv.cfg ]; } 2>/dev/null && SETUP=1
 if [ "$SETUP" = 1 ]; then say "Setting up (a few minutes the first time)"; npm run setup; touch node_modules/.package-lock.json services/ai/.venv/pyvenv.cfg; else npm run -s db:migrate >/dev/null; fi
 
+if [ "$MATERIALS" = 1 ]; then
+  say "Collecting the course material"; node infrastructure/scripts/materials.mjs fetch
+  # Read several documents at once if the computer has the cores for it.
+  CORES=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2); if [ "$CORES" -ge 4 ]; then export WORKER_CONCURRENCY="${WORKER_CONCURRENCY:-4}"; fi
+fi
+
 ( for _ in $(seq 90); do
     if curl -fs http://localhost:4000/api/health >/dev/null && curl -fs http://localhost:5173 >/dev/null; then
       say "Ready: http://localhost:5173"
@@ -46,6 +55,7 @@ if [ "$SETUP" = 1 ]; then say "Setting up (a few minutes the first time)"; npm r
       echo "Password: the ADMIN_PASSWORD line in .env (unless you changed it in Settings)"
       echo "Stop with Ctrl+C."
       [ "$(uname)" = Darwin ] && open http://localhost:5173
+      [ "$MATERIALS" = 1 ] && { node infrastructure/scripts/materials.mjs import || true; }
       break
     fi; sleep 1
   done ) &

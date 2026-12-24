@@ -14,3 +14,4 @@ playwright-report/
 *.log
 apps/web/public/pdfjs/
 backups/
+course-materials/

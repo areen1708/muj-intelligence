@@ -10,12 +10,14 @@ say() { printf '\n== %s\n' "$*"; }
 
 if [ "$(uname)" = Darwin ]; then
   command -v brew >/dev/null || { echo "Homebrew is needed first. Install it from https://brew.sh and run this again."; exit 1; }
-  for f in node@22 python@3.12 postgresql@17 pgvector tesseract; do
+  # Homebrew builds pgvector only for the two newest PostgreSQL versions. An installation that already works with 17 keeps it, because its data is there.
+  PG=postgresql@18; [ ! -f "$(brew --prefix)/share/postgresql@17/extension/vector.control" ] || PG=postgresql@17
+  for f in node@22 python@3.12 "$PG" pgvector tesseract; do
     brew list --formula "$f" >/dev/null 2>&1 || { say "Installing $f"; brew install "$f"; }
   done
   [ -d /Applications/LibreOffice.app ] || { say "Installing LibreOffice"; brew install --cask libreoffice; }
-  PATH="$(brew --prefix node@22)/bin:$(brew --prefix python@3.12)/bin:$(brew --prefix postgresql@17)/bin:$PATH"; export PATH
-  pg_isready -q -h localhost || { say "Starting PostgreSQL"; brew services start postgresql@17; }
+  PATH="$(brew --prefix node@22)/bin:$(brew --prefix python@3.12)/bin:$(brew --prefix "$PG")/bin:$PATH"; export PATH
+  pg_isready -q -h localhost || { say "Starting PostgreSQL"; brew services start "$PG"; }
   admin() { psql -X -d postgres "$@"; }
 else
   for c in node psql pg_isready tesseract soffice python3; do
@@ -31,10 +33,17 @@ pg_isready -q -h localhost || { echo "PostgreSQL did not start on localhost:5432
 SETUP=0
 URL=$( [ -f .env ] && grep '^DATABASE_URL=' .env | cut -d= -f2- || true)
 if [ -z "$URL" ] || [ "$URL" = "postgresql://muj:muj@localhost:5432/muj" ]; then
+  if [ "$(admin -Atc "SELECT 1 FROM pg_available_extensions WHERE name='vector'" 2>/dev/null)" != 1 ]; then
+    echo "Port 5432 is used by another PostgreSQL, or by one without pgvector. Stop it and run this again. To see what it is:"
+    echo "  lsof -nP -iTCP:5432 -sTCP:LISTEN; brew services list; docker ps"
+    exit 1
+  fi
   [ "$(admin -Atc "SELECT 1 FROM pg_roles WHERE rolname='muj'")" = 1 ] || admin -qc "CREATE ROLE muj LOGIN SUPERUSER PASSWORD 'muj'"
   for d in muj muj_test; do
     [ "$(admin -Atc "SELECT 1 FROM pg_database WHERE datname='$d'")" = 1 ] || { say "Creating database $d"; admin -qc "CREATE DATABASE $d OWNER muj"; [ "$d" = muj ] && SETUP=1; }
   done
+  # A first run that was interrupted has no accounts yet: set up again.
+  [ "$(admin -d muj -Atc 'SELECT count(*) > 0 FROM "User"' 2>/dev/null)" = t ] || SETUP=1
 fi
 
 # Set up on the first run, and again after an update that changed dependencies.

@@ -30,19 +30,19 @@ It also works on Debian/Ubuntu once the packages it names are installed. Then si
 Install the tools:
 
 ```bash
-brew install node@22 python@3.12 postgresql@17 pgvector tesseract
+brew install node@22 python@3.12 postgresql@18 pgvector tesseract
 ```
 
 ```bash
 brew install --cask libreoffice
 ```
 
-`node@22` and `postgresql@17` are not put on your PATH automatically. Run the `echo ... >> ~/.zshrc` lines Homebrew prints for each, then open a new terminal.
+`node@22` and `postgresql@18` are not put on your PATH automatically. Run the `echo ... >> ~/.zshrc` lines Homebrew prints for each, then open a new terminal.
 
 Create the database:
 
 ```bash
-brew services start postgresql@17
+brew services start postgresql@18
 ```
 
 ```bash

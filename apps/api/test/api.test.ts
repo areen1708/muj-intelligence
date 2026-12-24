@@ -60,6 +60,19 @@ describe("accounts", () => {
     await admin.post("/api/v1/auth/2fa/disable").send({ code: codeAt(secret) }).expect(200); await db.user.update({ where: { id: user.id }, data: { passwordHash: old } });
   });
   it("cuts long page text into pieces that cover all of it", async () => { const { pieces } = await import("../src/services/pipeline.ts"), t = Array.from({ length: 5000 }, (_, i) => i % 10).join(""); const p = pieces(t); expect(p.length).toBeGreaterThan(3); expect(p.every((x) => x.length <= 1200)).toBe(true); expect(t.endsWith(p.at(-1)!)).toBe(true); expect(pieces("short")).toEqual(["short"]); });
+  it("uses the AI model only when asked, keeps to the daily limit and reuses a paid answer", async () => {
+    const { cfg } = await import("../src/config.ts"), real = globalThis.fetch; let calls = 0;
+    vi.stubGlobal("fetch", (u: any, o: any) => (String(u).includes("generativelanguage") ? (calls++, Promise.resolve(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "Paging splits memory into frames [1]." }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 } }), { status: 200 }))) : real(u, o)));
+    Object.assign(cfg, { LLM_PROVIDER: "gemini", LLM_MODEL: "m", LLM_INPUT_USD_PER_MTOK: 1, AI_DAILY_LIMIT: 1 });
+    try {
+      const ask = async (who: Agent, message: string, ai: boolean) => (await who.post("/api/v1/ai/chat").send({ subjectId: os, message, ai }).expect(200)).body.data.message;
+      expect((await ask(alice, "Explain paging", false)).engine).toBe("extractive"); expect(calls).toBe(0);
+      expect((await ask(alice, "Explain paging", true)).engine).toBe("gemini/m"); expect(calls).toBe(1);
+      expect((await ask(bob, "explain  PAGING?", true)).engine).toBe("gemini/m"); expect(calls).toBe(1); // cached, and costs Bob nothing
+      expect((await get(bob, "/ai/status")).left).toBe(1);
+      const over = await ask(alice, "What is thrashing and paging", true); expect(over.engine).toBe("extractive"); expect(over.meta.notes.join()).toContain("today"); expect(calls).toBe(1);
+    } finally { Object.assign(cfg, { LLM_PROVIDER: "none", LLM_MODEL: "", LLM_INPUT_USD_PER_MTOK: 0, AI_DAILY_LIMIT: 10 }); vi.unstubAllGlobals(); }
+  });
   it("a database backup brings back every row", async () => {
     const { backup, restore } = await import("../src/services/backup.ts"), count = async () => [await db.user.count(), await db.question.count(), await db.documentPage.count(), (await db.$queryRaw<{ n: bigint }[]>`SELECT count(embedding) n FROM "DocumentPage"`)[0].n];
     const before = await count(), one = await db.question.findFirstOrThrow({ orderBy: { id: "asc" } }); await backup("backups/test.json.gz");

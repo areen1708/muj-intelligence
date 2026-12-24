@@ -45,6 +45,7 @@ describe("catalogue", () => {
   });
 });
 describe("accounts", () => {
+  it("signs in with a numeric ID but registers only with an email", async () => { const r = request(app); await r.post("/api/v1/auth/login").send({ email: "1234567890", password: "wrong-password" }).expect(401); await r.post("/api/v1/auth/register").send({ email: "1234567890", name: "x", password: "long-enough-password" }).expect(400); await r.post("/api/v1/auth/login").send({ email: "not-an-id", password: "wrong-password" }).expect(400); });
   it("rejects weak, duplicate and wrong credentials", async () => { const r = request(app); await r.post("/api/v1/auth/register").send({ email: "x@t.test", name: "x", password: "short" }).expect(400); await r.post("/api/v1/auth/register").send({ email: "ALICE@t.test", name: "x", password: P }).expect(409); await r.post("/api/v1/auth/login").send({ email: "alice@t.test", password: "wrong-password" }).expect(401); await r.get("/api/v1/subjects").expect(401); });
   it("needs the invite code when one is set, and says nothing about existing accounts without it", async () => {
     const { cfg } = await import("../src/config.ts"), reg = (email: string, invite?: string) => request(app).post("/api/v1/auth/register").send({ email, name: "n", password: P, invite });

@@ -59,6 +59,16 @@ mkdir -p storage && tar xzf storage.tgz -C storage
 
 With Docker, stop `app`, recreate the database (`docker compose exec db dropdb -U muj muj`, then `createdb` the same way), pipe `db.dump` into `docker compose exec -T db pg_restore -U muj --no-owner -d muj`, and unpack `storage.tgz` into the `files` volume.
 
+## Railway
+Three services from this repository's `main` branch, without a server of your own. What differs from the Docker setup above:
+
+- **db**: image `pgvector/pgvector:pg17`, a volume at `/var/lib/postgresql/data` and `PGDATA=/var/lib/postgresql/data/pgdata`. No public address.
+- **ai**: `RAILWAY_DOCKERFILE_PATH=infrastructure/docker/ai.Dockerfile`. No public address. The start command has to listen on IPv4 (health check) and IPv6 (private network): `python -c "import uvicorn; uvicorn.run('app.main:app', host='', port=8000)"`. Unlike in Docker, this service can reach the internet.
+- **app**: `RAILWAY_DOCKERFILE_PATH=infrastructure/docker/api.Dockerfile`, `PORT=4000`, the only one with a public domain. `AI_SERVICE_URL=http://ai.railway.internal:8000`.
+- **`TRUST_PROXY=2`**: Railway adds the visitor's address and then its own. With `1`, everybody shares one login limit and a single person can lock all others out.
+- **Files**: a private Railway bucket with `STORAGE_DRIVER=s3`, `S3_REGION`, `S3_BUCKET` and the two keys. Give the address as `AWS_ENDPOINT_URL_S3`, not `S3_ENDPOINT`, because these buckets need the bucket name in the host name.
+- **Backups**: the backup container is not part of this setup. Use Railway's volume backups (not included in the trial) or `pg_dump`.
+
 ## Files in S3
 Set `STORAGE_DRIVER=s3` and the `S3_*` values. Any S3-compatible service should work; keep the bucket private.
 

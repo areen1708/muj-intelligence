@@ -182,7 +182,9 @@ export async function answer(u: AuthUser, a: Ask) {
     // Text selected inside a private document is part of that document.
     const secret = external && !!a.selection && !!a.resourceId && !!(await db.resource.findFirst({ where: { id: a.resourceId, visibility: { not: "PUBLIC" } }, select: { id: true } }));
     const p = buildPrompt(secret ? { ...a, selection: undefined } : a, sendable, computed, worked);
-    const r = await llm("tutor", u.id, { system: p.system, messages: [...(a.history ?? []).filter((m) => !(external && m.private)).slice(-6).map(({ role, content }) => ({ role, content })), { role: "user", content: p.user }] });
+    // The last six turns go word for word; of older ones only what the student asked, so a long chat keeps its thread cheaply.
+    const past = (a.history ?? []).filter((m) => !(external && m.private)), older = past.slice(0, -6).filter((m) => m.role === "user").map((m) => `- ${m.content.slice(0, 160)}`);
+    const r = await llm("tutor", u.id, { system: older.length ? `${p.system}\nEarlier in this chat the student also asked:\n${older.join("\n")}` : p.system, messages: [...past.slice(-6).map(({ role, content }) => ({ role, content })), { role: "user", content: p.user }] });
     if (r.text !== null) { text = r.text; engine = r.engine; } else notes.push(r.reason);
   }
   let supported = true;

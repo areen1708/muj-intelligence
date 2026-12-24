@@ -13,7 +13,7 @@ const ask = z.object({ subjectId: z.string(), message: z.string().trim().min(1).
 const chat = z.object({ ...ask.shape, conversationId: z.string().optional() });
 async function reply(user: any, body: z.infer<typeof chat>) {
   const { conversationId, ...a } = body; if (!(await db.subject.findUnique({ where: { id: a.subjectId } }))) throw notFound("Subject");
-  const c = conversationId ? await db.aiConversation.findFirst({ where: { id: conversationId, userId: user.id }, include: { messages: { orderBy: { createdAt: "desc" }, take: 6, include: { citations: { select: { resourceId: true } } } } } }) : null; if (conversationId && !c) throw notFound("Conversation");
+  const c = conversationId ? await db.aiConversation.findFirst({ where: { id: conversationId, userId: user.id }, include: { messages: { orderBy: { createdAt: "desc" }, take: 30, include: { citations: { select: { resourceId: true } } } } } }) : null; if (conversationId && !c) throw notFound("Conversation");
   // An earlier answer that quoted a private document must not reach an outside AI provider by the back door.
   const quoted = c?.messages.flatMap((m) => m.citations.map((x) => x.resourceId)) ?? [], hidden = new Set((quoted.length ? await db.resource.findMany({ where: { id: { in: quoted }, visibility: { not: "PUBLIC" } }, select: { id: true } }) : []).map((x) => x.id));
   const q: Ask = { ...a, language: a.language ?? user.language, history: c?.messages.reverse().map((m) => ({ role: m.role as any, content: m.content, private: m.citations.some((x) => hidden.has(x.resourceId)) })) }, r = await answer(user, q);

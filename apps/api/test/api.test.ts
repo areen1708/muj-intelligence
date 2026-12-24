@@ -45,6 +45,21 @@ describe("catalogue", () => {
   });
 });
 describe("accounts", () => {
+  it("two-step sign-in asks for a code once it is switched on", async () => {
+    const { codeAt } = await import("../src/lib/totp.ts"), body = { email: "admin@t.test", password: "correct horse battery" };
+    expect((await alice.post("/api/v1/auth/2fa/setup").send({ password: "x" })).status).toBe(403);
+    const user = await db.user.findUniqueOrThrow({ where: { email: body.email } }), old = user.passwordHash, { hashPassword } = await import("../src/lib/auth.ts");
+    await db.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(body.password) } });
+    const { secret } = (await admin.post("/api/v1/auth/2fa/setup").send({ password: body.password }).expect(200)).body.data;
+    await request(app).post("/api/v1/auth/login").send(body).expect(200); // not yet confirmed
+    await admin.post("/api/v1/auth/2fa/enable").send({ code: "000000" === codeAt(secret) ? "111111" : "000000" }).expect(400);
+    await admin.post("/api/v1/auth/2fa/enable").send({ code: codeAt(secret) }).expect(200);
+    const no = await request(app).post("/api/v1/auth/login").send(body).expect(401); expect(no.body.error.code).toBe("CODE_REQUIRED");
+    await request(app).post("/api/v1/auth/login").send({ ...body, code: codeAt(secret) }).expect(200);
+    const listed = JSON.stringify([(await admin.get("/api/v1/admin/users")).body, (await admin.get("/api/v1/auth/export")).body, (await admin.get("/api/v1/auth/me")).body]); expect(listed).not.toContain(secret);
+    await admin.post("/api/v1/auth/2fa/disable").send({ code: codeAt(secret) }).expect(200); await db.user.update({ where: { id: user.id }, data: { passwordHash: old } });
+  });
+  it("cuts long page text into pieces that cover all of it", async () => { const { pieces } = await import("../src/services/pipeline.ts"), t = Array.from({ length: 5000 }, (_, i) => i % 10).join(""); const p = pieces(t); expect(p.length).toBeGreaterThan(3); expect(p.every((x) => x.length <= 1200)).toBe(true); expect(t.endsWith(p.at(-1)!)).toBe(true); expect(pieces("short")).toEqual(["short"]); });
   it("a database backup brings back every row", async () => {
     const { backup, restore } = await import("../src/services/backup.ts"), count = async () => [await db.user.count(), await db.question.count(), await db.documentPage.count(), (await db.$queryRaw<{ n: bigint }[]>`SELECT count(embedding) n FROM "DocumentPage"`)[0].n];
     const before = await count(), one = await db.question.findFirstOrThrow({ orderBy: { id: "asc" } }); await backup("backups/test.json.gz");

@@ -31,7 +31,7 @@ export async function processDocument(versionId: string, stage: Stage) {
   }, TX);
   await stage("Embedding pages");
   const pages = await db.documentPage.findMany({ where: { versionId }, select: { id: true, title: true, text: true }, orderBy: { number: "asc" } });
-  const vec = await ai.embed(pages.map((p) => `${p.title ?? ""}. ${p.text}`.slice(0, 1500)));
+  const vec = await embedWhole(pages.map((p) => `${p.title ?? ""}. ${p.text}`));
   await saveVectors("DocumentPage", pages.map((p, i) => ({ id: p.id, vector: vec[i] })));
 
   const warnings: string[] = [];
@@ -240,6 +240,15 @@ export async function mapVersion(versionId: string, topics: BankTopic[], questio
   ]);
 }
 
+/** Cuts long text into overlapping pieces the embedding model can read, at most eight of them. */
+export function pieces(text: string, size = 1200, overlap = 150) { const out = [text.slice(0, size)]; for (let at = size - overlap; at + overlap < text.length && out.length < 8; at += size - overlap) out.push(text.slice(at, at + size)); return out; }
+/** One vector per text that stands for all of it: the normalised mean of its pieces. */
+async function embedWhole(texts: string[]) {
+  const parts = texts.map((t) => pieces(t)), flat = parts.flat(), vectors: number[][] = [];
+  for (let i = 0; i < flat.length; i += 64) vectors.push(...await ai.embed(flat.slice(i, i + 64)));
+  let at = 0;
+  return parts.map((p) => { const mine = vectors.slice(at, (at += p.length)); if (mine.length === 1) return mine[0]; const sum = mine[0].map((_, k) => mine.reduce((n, v) => n + v[k], 0)), length = Math.hypot(...sum) || 1; return sum.map((x) => x / length); });
+}
 type Printed = { examType: string | null; academicYear: string | null };
 /** Letter triples of a normalised question; unlike whole words they survive the misread letters of a poor scan. */
 export function triples(key: string) { const m = new Map<string, number>(), t = ` ${key} `; for (let i = 0; i < t.length - 2; i++) { const k = t.slice(i, i + 3); m.set(k, (m.get(k) ?? 0) + 1); } return m; }

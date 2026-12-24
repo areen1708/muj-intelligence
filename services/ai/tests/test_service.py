@@ -337,17 +337,12 @@ def test_a_linked_picture_is_not_fetched_while_converting(tmp_path):
     assert hits == []
 
 
-def test_a_document_leaves_no_cache_behind(monkeypatch):
-    """The cache is kept between documents otherwise, and the next conversion no longer fits on a small server."""
-    from PIL import Image
+def test_memory_is_given_back_after_every_document(monkeypatch):
+    """It is kept between documents otherwise, and the next conversion no longer fits on a small server."""
     from app import main
     monkeypatch.setattr(main, "TOKEN", "")
-    doc = pymupdf.open()
-    for i in range(3):
-        b = io.BytesIO(); Image.effect_noise((900, 900), 60 + i).save(b, "PNG")
-        doc.new_page().insert_image(pymupdf.Rect(50, 50, 500, 500), stream=b.getvalue())
-        doc[-1].insert_text((60, 560), "Paging divides memory into frames of a fixed size. " * 2)
-    data = doc.tobytes(); extract(data, "pdf", data)
-    assert pymupdf.TOOLS.store_size() > 0
-    assert TestClient(main.app).post("/extract", files={"file": ("a.pdf", data)}, data={"ext": "pdf"}).status_code == 200
-    assert pymupdf.TOOLS.store_size() == 0
+    shrunk, real = [], pymupdf.TOOLS.store_shrink
+    monkeypatch.setattr(pymupdf.TOOLS, "store_shrink", lambda percent: (shrunk.append(percent), real(percent))[1])
+    send = lambda name, data: TestClient(main.app).post("/extract", files={"file": (name, data)}, data={"ext": name.rsplit(".")[-1]}).status_code
+    assert send("a.txt", b"Paging divides memory into frames of a fixed size.") == 200 and shrunk == [100]
+    assert send("a.pdf", b"not a pdf") != 200 and shrunk == [100, 100]  # also when the document cannot be read

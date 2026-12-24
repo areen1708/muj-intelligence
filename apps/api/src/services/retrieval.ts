@@ -15,7 +15,7 @@ export function fuse(lists: { id: string }[][], k = 60) {
 }
 /** OR-query so long natural-language questions still match; ranking sorts out relevance. */
 const tsq = (q: string) => { const w = [...new Set(q.toLowerCase().match(/[a-z0-9]{2,}/g) ?? [])].slice(0, 24); return w.length ? w.join(" | ") : null; };
-export async function embedQuery(q: string) { try { return `[${(await ai.embed([q]))[0].join(",")}]`; } catch { return null; } } // text search still works without the model
+export async function embedQuery(q: string) { try { return `[${(await ai.embed([q]))[0].join(",")}]`; } catch (e: any) { console.error(`[search] embeddings unavailable, using text search only: ${e.message}`); return null; } } // text search still works without the model
 
 export async function searchPages(u: AuthUser, q: string, o: { subjectId?: string; resourceId?: string; limit?: number; vector?: string | null }): Promise<Hit[]> {
   const v = o.vector !== undefined ? o.vector : await embedQuery(q), t = tsq(q), base = Prisma.sql`FROM "DocumentPage" p JOIN "Resource" r ON r."currentVersionId" = p."versionId" WHERE ${visible(u)} ${scope(o.subjectId, o.resourceId)}`;

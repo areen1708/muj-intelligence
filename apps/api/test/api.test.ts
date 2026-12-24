@@ -45,6 +45,14 @@ describe("catalogue", () => {
   });
 });
 describe("accounts", () => {
+  it("a database backup brings back every row", async () => {
+    const { backup, restore } = await import("../src/services/backup.ts"), count = async () => [await db.user.count(), await db.question.count(), await db.documentPage.count(), (await db.$queryRaw<{ n: bigint }[]>`SELECT count(embedding) n FROM "DocumentPage"`)[0].n];
+    const before = await count(), one = await db.question.findFirstOrThrow({ orderBy: { id: "asc" } }); await backup("backups/test.json.gz");
+    await db.question.deleteMany({}); expect(await db.question.count()).toBe(0);
+    await restore("backups/test.json.gz"); expect(await count()).toEqual(before); expect(await db.question.findUnique({ where: { id: one.id } })).toEqual(one);
+  });
+  it("counts signed-in people by session and strangers by address", async () => { const { requestKey } = await import("../src/app.ts"); const ip = "203.0.113.7"; expect(requestKey({ cookies: { muj_session: "a" }, ip })).not.toBe(requestKey({ cookies: { muj_session: "b" }, ip })); expect(requestKey({ cookies: {}, ip })).toBe(ip); });
+  it("searches the question text", async () => { const all = await get(alice, `/subjects/${os}/questions?pageSize=200`), found = await get(alice, `/subjects/${os}/questions?pageSize=200&q=PAGING`); expect(found.length).toBeGreaterThan(0); expect(found.length).toBeLessThan(all.length); for (const x of found) expect(x.text.toLowerCase()).toContain("paging"); });
   it("signs in with a numeric ID but registers only with an email", async () => { const r = request(app); await r.post("/api/v1/auth/login").send({ email: "1234567890", password: "wrong-password" }).expect(401); await r.post("/api/v1/auth/register").send({ email: "1234567890", name: "x", password: "long-enough-password" }).expect(400); await r.post("/api/v1/auth/login").send({ email: "not-an-id", password: "wrong-password" }).expect(400); });
   it("rejects weak, duplicate and wrong credentials", async () => { const r = request(app); await r.post("/api/v1/auth/register").send({ email: "x@t.test", name: "x", password: "short" }).expect(400); await r.post("/api/v1/auth/register").send({ email: "ALICE@t.test", name: "x", password: P }).expect(409); await r.post("/api/v1/auth/login").send({ email: "alice@t.test", password: "wrong-password" }).expect(401); await r.get("/api/v1/subjects").expect(401); });
   it("needs the invite code when one is set, and says nothing about existing accounts without it", async () => {

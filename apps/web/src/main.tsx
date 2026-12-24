@@ -8,6 +8,7 @@ import { Shell } from "./components/Shell.tsx";
 import { Empty, Failed, Skeleton } from "./components/ui.tsx";
 import { Auth } from "./pages/Auth.tsx";
 import { Home } from "./pages/Home.tsx";
+import { Legal } from "./pages/Legal.tsx";
 
 const pg = (f: () => Promise<any>, n: string) => lazy<ComponentType<any>>(() => f().then((m) => ({ default: m[n] })));
 const lib = () => import("./pages/Library.tsx"), study = () => import("./pages/Study.tsx");
@@ -17,6 +18,7 @@ const Mocks = pg(() => import("./pages/Mocks.tsx"), "Mocks"), Mock = pg(() => im
 
 function App() {
   const me = useGet("/auth/me");
+  if (location.pathname === "/privacy") return <Legal />; // readable without an account
   if (me.isPending) return <div className="p-8"><Skeleton /></div>;
   if (me.error) return <div className="mx-auto max-w-lg p-8"><Failed error={me.error} retry={() => void me.refetch()} /></div>;
   if (!me.data) return <Auth />;

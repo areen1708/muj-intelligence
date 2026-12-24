@@ -4,7 +4,8 @@ import express, { type NextFunction, type Request, type Response } from "express
 import helmet from "helmet";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { rateLimit } from "express-rate-limit";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
+import { createHash } from "node:crypto";
 import multer from "multer";
 import { ZodError } from "zod";
 import { cfg, ROOT } from "./config.ts";
@@ -21,13 +22,18 @@ import "./routes/ai.ts";
 import "./routes/search.ts";
 import "./routes/admin.ts";
 
+/** A campus shares one address, so signed-in people are counted by their session and only strangers by address. */
+export const requestKey = (req: { cookies?: Record<string, string>; ip?: string }) => (req.cookies?.muj_session ? "s:" + createHash("sha256").update(req.cookies.muj_session).digest("hex").slice(0, 24) : ipKeyGenerator(req.ip ?? ""));
+const tooMany = { windowMs: 60_000, standardHeaders: true, legacyHeaders: false, message: { error: { code: "RATE_LIMITED", message: "Too many requests. Please wait a minute." } } } as const;
+
 export function createApp() {
   const app = express(), origins = cfg.WEB_ORIGIN.split(",");
   app.disable("x-powered-by"); app.set("trust proxy", cfg.TRUST_PROXY);
   app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'", "'wasm-unsafe-eval'"], workerSrc: ["'self'", "blob:"], imgSrc: ["'self'", "data:", "blob:"], styleSrc: ["'self'", "'unsafe-inline'"], fontSrc: ["'self'", "data:"], connectSrc: ["'self'"], objectSrc: ["'none'"], frameAncestors: ["'none'"], upgradeInsecureRequests: cfg.COOKIE_SECURE ? [] : null } }, strictTransportSecurity: cfg.COOKIE_SECURE }));
   app.use((_q, res, next) => { res.set("X-Robots-Tag", "noindex, nofollow"); next(); });
   app.use(cors({ origin: origins, credentials: true })); app.use(cookieParser());
-  app.use("/api", rateLimit({ windowMs: 60_000, limit: cfg.NODE_ENV === "test" ? 100_000 : 600, standardHeaders: true, legacyHeaders: false, message: { error: { code: "RATE_LIMITED", message: "Too many requests. Please wait a minute." } } }));
+  // The wide per-address ceiling stops somebody who invents a new cookie for every request.
+  app.use("/api", rateLimit({ ...tooMany, limit: cfg.NODE_ENV === "test" ? 100_000 : 6000 }), rateLimit({ ...tooMany, limit: cfg.NODE_ENV === "test" ? 100_000 : 600, keyGenerator: requestKey }));
   // Second CSRF defence next to SameSite cookies: a browser always sends Origin with a cross-site write.
   app.use("/api", (req, _res, next) => { const o = req.get("origin"); if (o && !["GET", "HEAD", "OPTIONS"].includes(req.method) && !origins.includes(o) && URL.parse(o)?.host !== req.get("host")) return next(new HttpError(403, "BAD_ORIGIN", "This request came from another website")); next(); });
   app.use(express.json({ limit: "2mb" }));

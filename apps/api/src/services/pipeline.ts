@@ -114,6 +114,14 @@ async function newerHandout(r: { id: string; subjectId: string; academicYear: st
 
 /** Merge a handout into the topic tree. Topics missing from the newest handout become legacy, never deleted,
  *  so historical questions keep their mapping. Admin-created topics are left alone. */
+/** "Link Layer" in the handout is "Data Link Layer" in the official syllabus. Only when exactly one module fits; "Introduction" also stands for "Introduction to Computer Networking Concepts". */
+export function sameModule<T extends { title: string }>(title: string, all: T[]): T | undefined {
+  const n = (t: string) => ` ${t.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, " ").trim()} `, a = n(title);
+  const hits = all.filter((m) => { const b = n(m.title); return a === b; });
+  if (hits.length) return hits[0];
+  const near = all.filter((m) => { const b = n(m.title); return b.startsWith(a) || b.endsWith(a) || a.startsWith(b) || a.endsWith(b); });
+  return near.length === 1 ? near[0] : undefined;
+}
 async function saveSyllabus(subjectId: string, curriculumVersionId: string | null, pages: PPage[]) {
   const s = await ai.parseSyllabus(pages);
   if (!s.modules.length) return s.warnings;
@@ -124,7 +132,9 @@ async function saveSyllabus(subjectId: string, curriculumVersionId: string | nul
     const seenT = new Set<string>(), seenM = new Set<string>();
     let order = 0;
     for (const m of s.modules) {
-      const old = await tx.module.findFirst({ where: { subjectId, title: { equals: m.title, mode: "insensitive" } } });
+      // A module that has its own exact match elsewhere in the handout is not a near match for this one.
+      const all = await tx.module.findMany({ where: { subjectId }, orderBy: { number: "asc" } }), taken = new Set(s.modules.filter((x) => x !== m).map((x) => x.title.toLowerCase()));
+      const old = sameModule(m.title, own ? all.filter((x) => !seenM.has(x.id) && !taken.has(x.title.toLowerCase())) : all);
       const mod = old ? own ? await tx.module.update({ where: { id: old.id }, data: { legacy: false, curriculumVersionId, number: m.number } }) : old : await tx.module.create({ data: { subjectId, curriculumVersionId, number: own ? m.number : 50 + m.number, title: m.title, legacy: !own } });
       seenM.add(mod.id);
       const put = async (t: PTopic, parentId: string | null) => {
@@ -145,6 +155,9 @@ async function saveSyllabus(subjectId: string, curriculumVersionId: string | nul
     await tx.topic.updateMany({ where: { subjectId, origin: "HANDOUT", id: { notIn: [...seenT] } }, data: { legacy: true } });
     // Official-syllabus topics that the handout does not mention stay current; their emptied modules do not.
     await tx.module.updateMany({ where: { subjectId, id: { notIn: [...seenM] }, topics: { none: { legacy: false } } }, data: { legacy: true } });
+    // One numbering: the handout's order first, then what only the official syllabus lists, then older modules.
+    const place = [...seenM], rest = await tx.module.findMany({ where: { subjectId, id: { notIn: place } }, orderBy: [{ legacy: "asc" }, { number: "asc" }] });
+    let n = 0; for (const id of [...place, ...rest.filter((x) => !x.legacy).map((x) => x.id)]) await tx.module.update({ where: { id }, data: { number: ++n } });
     const byName = new Map((await tx.topic.findMany({ where: { subjectId }, select: { id: true, name: true } })).map((t) => [t.name, t.id]));
     await tx.topicDependency.createMany({ data: s.dependencies.filter((d) => byName.has(d.topic) && byName.has(d.prerequisite)).map((d) => ({ topicId: byName.get(d.topic)!, prerequisiteId: byName.get(d.prerequisite)! })), skipDuplicates: true });
   }, TX);

@@ -134,6 +134,7 @@ describe("solved papers and handouts of other years", () => {
     await send("new handout 2026-27.pdf", of("CSC2203", "Computer Networks", "Roaming between cells", "Packet inspection"), "HANDOUT", { academicYear: "2026-27" }); await drain();
     await send("old handout 2024-25.pdf", of("CSC2203", "Computer Networks", "Token ring", "Dial-up access"), "HANDOUT", { academicYear: "2024-25" }); await drain();
     await send("other course.pdf", of("ECE3999", "Wireless Communication", "Antenna gain", "Spread spectrum"), "HANDOUT", { academicYear: "2027-28" }); await drain();
+    const mods = await db.module.findMany({ where: { subjectId: cn, legacy: false } }); expect(new Set(mods.map((m) => m.number)).size).toBe(mods.length); expect(mods.find((m) => m.title === "Wireless Networks")!.number).toBe(1);
     expect(await topic("Roaming between cells")).toMatchObject({ legacy: false }); expect(await topic("Token ring")).toBeNull(); expect(await topic("Antenna gain")).toMatchObject({ legacy: true });
   });
 });

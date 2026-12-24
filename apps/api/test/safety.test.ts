@@ -6,6 +6,8 @@ import { buildPrompt, checkCitations } from "../src/services/tutor.ts";
 import { fuse, parseQuery } from "../src/services/retrieval.ts";
 import { zip } from "./zip.ts";
 
+import { sameModule } from "../src/services/pipeline.ts";
+
 const pdf = Buffer.from("%PDF-1.4\nx");
 describe("archives", () => {
   it("reads files and metadata from folder names", async () => { const i = await zipConnector(zip([{ name: "CSC2201/PYQ/ETE_2023-24.pdf", data: pdf }, { name: "__MACOSX/x.pdf", data: pdf }])).list(); expect(i).toHaveLength(1); expect(i[0].meta).toMatchObject({ courseCode: "CSC2201", category: "PYQ", examType: "ETE", academicYear: "2023-24" }); expect(await i[0].fetch()).toEqual(pdf); });
@@ -45,6 +47,11 @@ it.each([
   ["CSC2201/PYQs", "OS_PYQs_ref._list_For_MTE-2026.pdf", { category: "FACULTY_NOTES" }],
   ["CSC2201/Course PPTs", "ch8 (Memory Management).ppt", { courseCode: "CSC2201", category: "LECTURE_PPT" }],
   ["CSC2201/Question Bank", "Os_question.docx", { courseCode: "CSC2201", category: "TUTORIAL" }],
+  ["CSC2201/Theory/Q_bank", "Problems_on_Deadlock.pdf", { category: "TUTORIAL" }],
+  ["CSC2201/Theory/Process Scheduling", "PRACTICE PROBLEMS ON CPU SCHEDULING.pdf", { category: "TUTORIAL" }],
+  ["CSC2203", "Data Communication and Networks Set 2 - DS2204 (Data Science).pdf", { courseCode: "CSC2203", category: "PYQ" }],
+  ["CSC2202", "DAA (undated) - CS3102.pdf", { courseCode: "CSC2202", category: "PYQ" }],
+  ["CSC2202/Lectures", "Sorting_Codes.txt", { courseCode: "CSC2202", category: "LECTURE_PDF" }],
   ["", "Chapter 2 what ai can do on cn os.pdf", { courseCode: undefined }],
 ])("subject names in %s/%s", (d, f, m) => { expect(metaOf(d, f)).toMatchObject(m); });
 describe("tutor prompt and citations", () => {
@@ -67,4 +74,8 @@ it("makes cards only from definitions and general formulas", async () => {
   expect(f("bullet", "Mutual exclusion: only one process at a time can use a resource.")).toBe("What is meant by: Mutual exclusion?");
   expect(f("formula", "Turn Around time = Completion time - Arrival time")).toBe("Formula: Turn Around time");
   for (const [k, t] of [["bullet", "The other is to preempt some resources from one of the deadlocked processes"], ["formula", "(a) Finish[i] = false"], ["formula", "Step 15) At time =15, P5 continues execution."], ["formula", "int part = 0;"], ["formula", "Average waiting time = (0 + 24 + 27)/3 = 17"], ["bullet", "If there is a free frame, use it for the page that was asked"], ["bullet", "For example, if a process P1 is using some resource R, then P2 must wait"], ["bullet", "The process that is preempted is added to the end of the queue."]]) expect(f(k, t), t).toBeNull();
+});
+describe("module names", () => {
+  const all = ["Introduction to Computer Networking Concepts", "Physical Layer", "Data Link Layer", "Network Layer", "Transport Layer"].map((title) => ({ title }));
+  it.each([["Link Layer", "Data Link Layer"], ["Introduction", "Introduction to Computer Networking Concepts"], ["NETWORK LAYER", "Network Layer"], ["Layer", undefined], ["Wireless LAN", undefined]])("%s is %s", (a, b) => { expect(sameModule(a, all)?.title).toBe(b); });
 });

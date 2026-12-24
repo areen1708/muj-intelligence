@@ -73,7 +73,8 @@ function build(b: Bank, weights: ImportanceWeights, f: Filters) {
   return {
     subject: { id: b.subject.id, code: b.subject.code, name: b.subject.name },
     summary: {
-      papers: b.exams.length, questions: b.questions.length, years, topics: b.topics.length, askedTopics: new Set(b.questions.flatMap((q) => q.topics.map((t) => t.topicId))).size,
+      papers: b.exams.length, questions: b.questions.length, years, // Topics outside the current syllabus are listed with their marks, but never counted as part of the syllabus.
+      topics: b.topics.filter((t) => !t.legacy).length, askedTopics: ((now) => new Set(b.questions.flatMap((q) => q.topics.map((t) => t.topicId)).filter((id) => now.has(id))).size)(new Set(b.topics.filter((t) => !t.legacy).map((t) => t.id))),
       repeatedPatterns: [...clusters.values()].filter((s) => s.size >= 2).length, duplicatesIgnored: b.duplicates, demo: b.allExams.some((e) => e.resource.isDemo),
       numerical: b.questions.filter((q) => q.isNumerical).length, theory: b.questions.filter((q) => !q.isNumerical).length,
     },

@@ -8,6 +8,8 @@ import { enqueue } from "./jobs.ts";
 
 type Stage = (s: string) => Promise<void>;
 const SOURCE: Record<string, QuestionSource> = { PYQ: "EXAM", ASSIGNMENT: "ASSIGNMENT", TUTORIAL: "TUTORIAL" };
+/** Marks a solution copied from a file, so that a new analysis can replace it. */
+const PRINTED = "printed";
 const TX = { timeout: 60_000, maxWait: 10_000 };
 
 export async function processDocument(versionId: string, stage: Stage) {
@@ -35,7 +37,8 @@ export async function processDocument(versionId: string, stage: Stage) {
   const warnings: string[] = [];
   if (out.confidence < .8) warnings.push(`Low OCR confidence (${Math.round(out.confidence * 100)}%). Please review the extracted text.`);
   if (SOURCE[r.category]) { await stage("Reading questions"); warnings.push(...await saveQuestions(v.id, r, out.pages)); }
-  if (r.category === "HANDOUT" && r.visibility === "PUBLIC") { await stage("Building syllabus"); warnings.push(...await saveSyllabus(r.subjectId, r.curriculumVersionId, out.pages)); }
+  else if (r.category === "SOLUTION") { await stage("Reading questions and answers"); await saveQuestions(v.id, r, out.pages); }
+  if (r.category === "HANDOUT" && r.visibility === "PUBLIC") { await stage("Building syllabus"); if (!await newerHandout(r)) warnings.push(...await saveSyllabus(r.subjectId, r.curriculumVersionId, out.pages)); }
 
   // Only now does the new version replace the old one, so readers never see a half-processed document.
   await db.$transaction([
@@ -69,9 +72,11 @@ export function deckTitle(title: string, pages: { title: string | null; text: st
   return null;
 }
 async function saveQuestions(versionId: string, r: { id: string; title: string; subjectId: string; category: string; examType: any; academicYear: string | null; subject: { code: string; name: string; previousCodes: string[] } }, pages: PPage[]) {
-  const source = SOURCE[r.category];
+  const source = SOURCE[r.category] ?? "EXAM";
   if (await db.question.count({ where: { versionId, reviewStatus: "APPROVED" } })) return ["Reviewed questions were kept; text extraction was refreshed only."];
   const p = await ai.parseQuestions(pages, source), m = p.meta, warnings = [...p.warnings];
+  // A solved paper counts as a paper only when it was read (almost) completely; loose solution notes stay plain documents.
+  if (r.category === "SOLUTION" && !(p.questions.length >= 5 && m.maxMarks && Math.abs(p.obtained - m.maxMarks) <= .1 * m.maxMarks)) { await db.question.deleteMany({ where: { versionId } }); await db.examination.deleteMany({ where: { resourceId: r.id } }); return []; }
   // Other branches sit the same subject under their own code, so a paper that prints the subject's name is in the right place.
   const named = (pages[0]?.text ?? "").toLowerCase().replace(/\s+/g, " ").includes(r.subject.name.toLowerCase().replace(/s$/, ""));
   if (m.courseCode && !named && m.courseCode !== r.subject.code && !r.subject.previousCodes.includes(m.courseCode)) warnings.push(`The document prints course code ${m.courseCode} but was uploaded to ${r.subject.code}`);
@@ -88,42 +93,75 @@ async function saveQuestions(versionId: string, r: { id: string; title: string; 
         choiceRules: p.choiceRules, sections: p.sections, extracted: m, warnings: warnings.filter((w) => !(/not found on the paper/.test(w) && ((/type/.test(w) && r.examType) || (/year/.test(w) && r.academicYear)))), duplicateOfId: null, reviewStatus: "AUTO" as const };
       examinationId = (await tx.examination.upsert({ where: { resourceId: r.id }, create: { ...data, resourceId: r.id }, update: data })).id;
     }
-    await tx.question.createMany({ data: p.questions.map((q) => ({ ...q, regions: q.regions, subjectId: r.subjectId, resourceId: r.id, versionId, examinationId, source, extracted: q as object })) });
+    await tx.question.createMany({ data: p.questions.map(({ solution, ...q }) => ({ ...q, regions: q.regions, subjectId: r.subjectId, resourceId: r.id, versionId, examinationId, source, extracted: { ...q, ...(solution && { solution }) } as object })) });
   }, TX);
   const rows = await db.question.findMany({ where: { versionId }, orderBy: { order: "asc" }, select: { id: true } });
   await saveVectors("Question", rows.map((q, i) => ({ id: q.id, vector: vecs[i] })));
   return warnings.filter((w) => !/derived from the exam date/.test(w)); // kept on the paper itself, but nothing to review
 }
 
+/** Does this first page belong to the subject itself, rather than to a related course with another code and name? */
+function ownHandout(subject: { code: string; name: string; previousCodes: string[] }, firstPage: string) {
+  const codes = [...firstPage.matchAll(/\b([A-Z]{2,3})\s?-?\s?(\d{4})\b/g)].map((m) => m[1] + m[2]);
+  const plain = (t: string) => t.toLowerCase().replace(/&/g, "and").replace(/^.*course (name|title)\s*:/, "").replace(/[^a-z]+/g, " ").replace(/s\b/g, "").trim();
+  return !codes.length || codes.some((c) => c === subject.code || subject.previousCodes.includes(c)) || firstPage.split(/[\n|]/).some((t) => plain(t) === plain(subject.name));
+}
+/** Last year's handout stays readable, but it must not undo the syllabus of a newer one, whichever is processed first. A handout without a year counts as the oldest. */
+async function newerHandout(r: { id: string; subjectId: string; academicYear: string | null; subject: { code: string; name: string; previousCodes: string[] } }) {
+  const later = await db.resource.findMany({ where: { subjectId: r.subjectId, category: "HANDOUT", visibility: "PUBLIC", id: { not: r.id }, academicYear: { gt: r.academicYear ?? "" }, currentVersion: { status: { in: ["READY", "NEEDS_REVIEW"] } } }, select: { currentVersion: { select: { pages: { where: { number: 1 }, select: { text: true } } } } } });
+  return later.some((x) => ownHandout(r.subject, x.currentVersion?.pages[0]?.text ?? ""));
+}
+
 /** Merge a handout into the topic tree. Topics missing from the newest handout become legacy, never deleted,
  *  so historical questions keep their mapping. Admin-created topics are left alone. */
+/** "Link Layer" in the handout is "Data Link Layer" in the official syllabus. Only when exactly one module fits; "Introduction" also stands for "Introduction to Computer Networking Concepts". */
+export function sameModule<T extends { title: string }>(title: string, all: T[]): T | undefined {
+  const n = (t: string) => ` ${t.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, " ").trim()} `, a = n(title);
+  const hits = all.filter((m) => { const b = n(m.title); return a === b; });
+  if (hits.length) return hits[0];
+  const near = all.filter((m) => { const b = n(m.title); return b.startsWith(a) || b.endsWith(a) || a.startsWith(b) || a.endsWith(b); });
+  return near.length === 1 ? near[0] : undefined;
+}
 async function saveSyllabus(subjectId: string, curriculumVersionId: string | null, pages: PPage[]) {
   const s = await ai.parseSyllabus(pages);
   if (!s.modules.length) return s.warnings;
+  const subject = await db.subject.findUniqueOrThrow({ where: { id: subjectId } });
+  // The handout of a related course (another code) adds its topics as "outside the current syllabus": its papers can then be sorted by topic without changing what has to be studied.
+  const own = ownHandout(subject, pages[0]?.text ?? "");
   await db.$transaction(async (tx) => {
     const seenT = new Set<string>(), seenM = new Set<string>();
     let order = 0;
     for (const m of s.modules) {
-      const old = await tx.module.findFirst({ where: { subjectId, title: { equals: m.title, mode: "insensitive" } } });
-      const mod = old ? await tx.module.update({ where: { id: old.id }, data: { legacy: false, curriculumVersionId, number: m.number } }) : await tx.module.create({ data: { subjectId, curriculumVersionId, number: m.number, title: m.title } });
+      // A module that has its own exact match elsewhere in the handout is not a near match for this one.
+      const all = await tx.module.findMany({ where: { subjectId }, orderBy: { number: "asc" } }), taken = new Set(s.modules.filter((x) => x !== m).map((x) => x.title.toLowerCase()));
+      const old = sameModule(m.title, own ? all.filter((x) => !seenM.has(x.id) && !taken.has(x.title.toLowerCase())) : all);
+      const mod = old ? own ? await tx.module.update({ where: { id: old.id }, data: { legacy: false, curriculumVersionId, number: m.number } }) : old : await tx.module.create({ data: { subjectId, curriculumVersionId, number: own ? m.number : 50 + m.number, title: m.title, legacy: !own } });
       seenM.add(mod.id);
       const put = async (t: PTopic, parentId: string | null) => {
-        const data = { name: t.name, moduleId: mod.id, parentId, order: order++, legacy: false, lectures: t.lectures };
-        const row = await tx.topic.upsert({ where: { subjectId_key: { subjectId, key: t.key } }, create: { ...data, subjectId, key: t.key }, update: data });
-        seenT.add(row.id);
+        const data = { name: t.name, moduleId: mod.id, parentId, order: order++, legacy: !own, lectures: t.lectures };
         const keys = await ai.normalise(t.aliases.map((a) => a.alias));
+        // "Graph Coloring" in the handout is the "Graph colouring" that is already there, not a second topic.
+        const known = await tx.topic.findFirst({ where: { subjectId, key: t.key } }) ?? await tx.topic.findFirst({ where: { subjectId, OR: [{ key: { in: keys } }, { aliases: { some: { normalised: { in: [t.key, ...keys] } } } }] }, orderBy: { order: "asc" } });
+        const row = !known ? await tx.topic.create({ data: { ...data, subjectId, key: t.key } })
+          : !own ? known : await tx.topic.update({ where: { id: known.id }, data: known.key === t.key ? data : { legacy: false, lectures: [...new Set([...known.lectures, ...t.lectures])].sort((a, b) => a - b) } });
+        if (known && known.key !== t.key) await tx.topicAlias.createMany({ data: [{ topicId: row.id, alias: t.name, origin: "HANDOUT", normalised: t.key }], skipDuplicates: true });
+        seenT.add(row.id);
         await tx.topicAlias.createMany({ data: t.aliases.map((a, i) => ({ topicId: row.id, alias: a.alias, origin: a.origin, normalised: keys[i] })), skipDuplicates: true });
         for (const c of t.children) await put(c, row.id);
       };
       for (const t of m.topics) await put(t, null);
     }
+    if (!own) return;
     await tx.topic.updateMany({ where: { subjectId, origin: "HANDOUT", id: { notIn: [...seenT] } }, data: { legacy: true } });
     // Official-syllabus topics that the handout does not mention stay current; their emptied modules do not.
     await tx.module.updateMany({ where: { subjectId, id: { notIn: [...seenM] }, topics: { none: { legacy: false } } }, data: { legacy: true } });
+    // One numbering: the handout's order first, then what only the official syllabus lists, then older modules.
+    const place = [...seenM], rest = await tx.module.findMany({ where: { subjectId, id: { notIn: place } }, orderBy: [{ legacy: "asc" }, { number: "asc" }] });
+    let n = 0; for (const id of [...place, ...rest.filter((x) => !x.legacy).map((x) => x.id)]) await tx.module.update({ where: { id }, data: { number: ++n } });
     const byName = new Map((await tx.topic.findMany({ where: { subjectId }, select: { id: true, name: true } })).map((t) => [t.name, t.id]));
     await tx.topicDependency.createMany({ data: s.dependencies.filter((d) => byName.has(d.topic) && byName.has(d.prerequisite)).map((d) => ({ topicId: byName.get(d.topic)!, prerequisiteId: byName.get(d.prerequisite)! })), skipDuplicates: true });
   }, TX);
-  return s.warnings;
+  return s.warnings; // a related course's handout needs no review: it changed nothing that is studied
 }
 
 export async function bankTopics(subjectId: string): Promise<BankTopic[]> {
@@ -202,21 +240,40 @@ export async function mapVersion(versionId: string, topics: BankTopic[], questio
   ]);
 }
 
-/** Same paper uploaded twice as different files (re-scan, re-export): count it once. */
+/** Same paper uploaded twice as different files (re-scan, re-export, copy with solutions): count it once, using the copy that was read best. */
 async function markDuplicatePapers(subjectId: string) {
-  const exams = await db.examination.findMany({ where: { subjectId, resource: { visibility: "PUBLIC" } }, include: { questions: { select: { text: true } }, resource: { select: { createdAt: true } } } });
-  exams.sort((a, b) => +a.resource.createdAt - +b.resource.createdAt);
-  const keys = new Map<string, Set<string>>();
-  for (const e of exams) keys.set(e.id, new Set(await ai.normalise(e.questions.map((q) => q.text))));
+  const exams = await db.examination.findMany({ where: { subjectId, resource: { visibility: "PUBLIC" } }, include: { questions: { select: { id: true, label: true, text: true, marks: true, confidence: true, choiceGroup: true, extracted: true } }, resource: { select: { createdAt: true, category: true } } } });
+  const words = new Map<string, Set<string>[]>(), quality = new Map<string, number>();
+  for (const e of exams) {
+    words.set(e.id, (await ai.normalise(e.questions.map((q) => q.text))).map((k) => new Set(k.split(" ").filter((w) => w.length > 2))));
+    const complete = !(e.warnings.some((w) => /Marks not found|add up to/.test(w))) && e.questions.length > 0;
+    const read = e.questions.reduce((s, q) => s + q.confidence, 0) / Math.max(1, e.questions.length);
+    quality.set(e.id, Math.round(((complete ? 1 : 0) + (read > .97 ? 1 : 0)) * 10) + (e.resource.category === "SOLUTION" ? 0 : 1));
+  }
+  exams.sort((a, b) => quality.get(b.id)! - quality.get(a.id)! || +a.resource.createdAt - +b.resource.createdAt);
+  const alike = (a: Set<string>, b: Set<string>) => a.size > 2 && b.size > 2 && [...a].filter((w) => b.has(w)).length / Math.max(a.size, b.size) >= .6;
   const originals: typeof exams = [];
   for (const e of exams) {
-    const a = keys.get(e.id)!;
-    const hit = a.size >= 3 && originals.find((o) => {
-      const b = keys.get(o.id)!, same = [...a].filter((k) => b.has(k)).length;
-      return (!e.examType || !o.examType || e.examType === o.examType) && (!e.academicYear || !o.academicYear || e.academicYear === o.academicYear) && same / Math.max(a.size, b.size) >= .8;
+    const a = words.get(e.id)!;
+    const hit = a.length >= 3 && originals.find((o) => {
+      const b = words.get(o.id)!, same = a.filter((x) => b.some((y) => alike(x, y))).length;
+      return (!e.examType || !o.examType || e.examType === o.examType) && (!e.academicYear || !o.academicYear || e.academicYear === o.academicYear) && same / Math.max(a.length, b.length) >= .6;
     });
     if (!hit) originals.push(e);
     const id = hit ? hit.id : null;
     if (e.duplicateOfId !== id) await db.examination.update({ where: { id: e.id }, data: { duplicateOfId: id } });
   }
+
+  // Worked answers printed in a file go to every copy of the question.
+  const rows: { questionId: string; content: string; citations: object }[] = [];
+  for (const e of exams) for (const [i, q] of e.questions.entries()) {
+    const text = (q.extracted as { solution?: string }).solution; if (!text) continue;
+    const mine = words.get(e.id)![i], page = (q.extracted as { page?: number }).page;
+    for (const o of exams) for (const [j, x] of o.questions.entries())
+      if (x.id === q.id || (o.id !== e.id && x.text.length > 25 && alike(mine, words.get(o.id)![j]) && (o.examType === e.examType && o.academicYear === e.academicYear || x.text === q.text))) rows.push({ questionId: x.id, content: text.replace(/\s*•\s*/g, "\n- "), citations: [{ resourceId: e.resourceId, page }] });
+  }
+  await db.$transaction([
+    db.solution.deleteMany({ where: { model: PRINTED, question: { subjectId } } }),
+    db.solution.createMany({ data: rows.map((r) => ({ ...r, kind: "CONTRIBUTED", model: PRINTED, status: "APPROVED" as const })) }),
+  ], TX);
 }

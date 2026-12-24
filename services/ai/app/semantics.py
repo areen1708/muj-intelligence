@@ -18,7 +18,7 @@ from rapidfuzz.distance import Levenshtein
 
 from .embed import embed
 from .questions import classify
-from .text import content, find_phrase, key, tokens
+from .text import STOPWORDS, content, find_phrase, key, tokens
 
 QUANTITIES = [[key(q) for q in g] for g in json.loads((Path(__file__).parent / "data" / "concepts.json").read_text())["quantities"]]
 T = dict(paraphrase=.80, paraphrase_topic=.70, numeric=.60, method=.45, concept=.55, topic_semantic=.52, topic_low=.42)
@@ -31,6 +31,8 @@ def topic_hits(toks: list[str], topics: list[dict]) -> dict[str, list[tuple[int,
     raw = []
     for t in topics:
         for p in {key(t["name"]), *(key(a) for a in t["aliases"])}:
+            if len(p) < 2 or p in STOPWORDS:  # a name that is only "a" or "by" once normalised says nothing
+                continue
             n = p.split()
             for s, e in find_phrase(toks, n, slop=0 if len(n) < 3 else 1):
                 raw.append((s, e, t["id"], p))

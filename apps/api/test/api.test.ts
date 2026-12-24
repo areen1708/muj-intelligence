@@ -109,6 +109,37 @@ describe("mock tests, answers, notes, cards", () => {
   });
 });
 describe("search", () => { it("tolerates typos and understands filters", async () => { expect((await get(bob, "/search?q=thrashng")).topics[0].name).toBe("Thrashing"); const n = await get(bob, "/search?q=os numericals"); expect(n.questions.length).toBeGreaterThan(2); expect(n.questions.every((q: any) => q.isNumerical)).toBe(true); expect((await get(bob, "/search?q=paging 6 marks")).questions.map((q: any) => q.marks)).toEqual([6]); }); });
+describe("solved papers and handouts of other years", () => {
+  /** A one-page PDF with one text line per entry. */
+  const pdf = (lines: string[]) => {
+    const body = `BT /F1 10 Tf 14 TL 50 790 Td ${lines.map((l) => `(${l.replace(/[\\()]/g, "\\$&")}) Tj T*`).join(" ")} ET`;
+    const objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>", `<< /Length ${body.length} >>\nstream\n${body}\nendstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
+    let out = "%PDF-1.4\n"; const at = objs.map((o, i) => { const n = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return n; }), x = out.length;
+    return Buffer.from(`${out}xref\n0 6\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer << /Size 6 /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`);
+  };
+  const head = ["End Term Examination, November 2024", "Course Code: CSC2203  Course: Computer Networks  Time: 3 hours  Max Marks: 50"];
+  const Q = ["Explain the distance vector routing algorithm with a suitable network.", "Differentiate circuit switching from packet switching in detail.", "Describe the header format of the user datagram protocol.", "Why does the transmission control protocol need a three way handshake?", "Discuss how subnet masks divide an address block between offices."];
+  let cn: string; const send = async (name: string, lines: string[], category: string, x: Record<string, string> = {}) => { const q = admin.post("/api/v1/uploads").field("subjectId", cn).field("category", category).field("visibility", "PUBLIC").attach("files", pdf(lines), name); for (const [k, v] of Object.entries(x)) q.field(k, v); return (await q.expect(200)).body.data[0].resourceId as string; };
+  beforeAll(async () => { cn = (await db.subject.findFirstOrThrow({ where: { code: "CSC2203" } })).id; });
+  it("counts a solved copy once and shows its answers under the question of the original", async () => {
+    const paper = await send("CN_ETE_2024-25.pdf", [...head, ...Q.map((q, i) => `${i + 1}. ${q} [10]`)], "PYQ");
+    const solved = await send("CN_ETE_2024-25 with Solns.pdf", [...head, ...Q.flatMap((q, i) => [`${i + 1}. ${q} [10]`, `Solution: Worked answer number ${i + 1} from the file.`])], "SOLUTION"); await drain(); await drain();
+    const ex = await db.examination.findMany({ where: { subjectId: cn }, include: { questions: { orderBy: { order: "asc" } } } });
+    expect(ex).toHaveLength(2); expect(ex.find((e) => e.resourceId === solved)!.duplicateOfId).toBe(ex.find((e) => e.resourceId === paper)!.id);
+    const mine = ex.find((e) => e.resourceId === paper)!.questions; expect(mine).toHaveLength(5);
+    const s = await get(alice, `/questions/${mine[2].id}/solutions`); expect(s.solutions).toHaveLength(1); expect(s.solutions[0]).toMatchObject({ content: "Worked answer number 3 from the file.", kind: "CONTRIBUTED", model: "printed" }); expect(s.solutions[0].citations[0].resourceId).toBe(solved);
+  });
+  it("keeps the syllabus of the newest own handout", async () => {
+    const topic = (key: string) => db.topic.findFirst({ where: { subjectId: cn, name: { equals: key, mode: "insensitive" } } }), of = (code: string, name: string, a: string, b: string) => [`Course Name: ${name}`, `Course Code: ${code}`, "F. Syllabus:", `Wireless Networks: ${a}, Bluetooth pairing.`, `Security Basics: ${b}, Firewall rules.`, "Cloud Networks: Overlay design, Tenant isolation.", "Text Books: 1. Kurose"];
+    await send("new handout 2026-27.pdf", of("CSC2203", "Computer Networks", "Roaming between cells", "Packet inspection"), "HANDOUT", { academicYear: "2026-27" }); await drain();
+    await send("old handout 2024-25.pdf", of("CSC2203", "Computer Networks", "Token ring", "Dial-up access"), "HANDOUT", { academicYear: "2024-25" }); await drain();
+    await send("other course.pdf", of("ECE3999", "Wireless Communication", "Antenna gain", "Spread spectrum"), "HANDOUT", { academicYear: "2027-28" }); await drain();
+    const mods = await db.module.findMany({ where: { subjectId: cn, legacy: false } }); expect(new Set(mods.map((m) => m.number)).size).toBe(mods.length); expect(mods.find((m) => m.title === "Wireless Networks")!.number).toBe(1);
+    const a = await get(alice, `/subjects/${cn}/analytics`); expect(a.summary.topics).toBe(await db.topic.count({ where: { subjectId: cn, legacy: false } })); expect(await db.topic.count({ where: { subjectId: cn, legacy: true } })).toBeGreaterThan(0); expect(a.summary.askedTopics).toBeLessThanOrEqual(a.summary.topics);
+    expect(await topic("Roaming between cells")).toMatchObject({ legacy: false }); expect(await topic("Token ring")).toBeNull(); expect(await topic("Antenna gain")).toMatchObject({ legacy: true });
+  });
+});
+
 describe("imports and jobs", () => {
   const wait = async (id: string) => { for (let i = 0; i < 100; i++) { const r = await get(admin, `/imports/${id}`); if (r.status !== "RUNNING") return r; await new Promise((x) => setTimeout(x, 100)); } throw new Error("import did not finish"); };
   it("imports a ZIP, reports failures honestly, and skips everything on a second run", async () => {

@@ -230,3 +230,79 @@ def test_chapter_outline_is_not_a_page_to_study():
     assert is_outline(page("Chapter 7: Deadlocks", "System Model", "Deadlock Prevention", "Deadlock Avoidance"))
     assert not is_outline(page("Chapter 7: Deadlocks", "A deadlock is a state in which every process of a set waits for another one"))
     assert not is_outline(page("Deadlock Prevention", "Mutual exclusion", "Hold and wait"))
+
+
+def bare_paper(rows, label, marks, middle):
+    """The same kind of table without rules; numbers beside the first line or the middle of their question."""
+    import pymupdf
+    doc = pymupdf.open(); page = doc.new_page(width=595, height=842)
+    put = lambda x, y, t: page.insert_text((x, y), t, fontsize=10)
+    put(150, 58, "End Term Examination, November 2025"); put(40, 74, "Course Code: CSE3101   Course: Computer Networks   Time: 03 hrs.   Max. Marks: 20")
+    put(40, 100, "S.No."); put(470, 100, "Marks"); put(520, 100, "CO")
+    y = 118
+    for sec, n, lines, m, co in rows:
+        if n == 1:
+            put(270, y, f"SECTION {sec}"); y += 16
+        at = y + 14 * (len(lines) - 1) / 2 if middle else y
+        put(40, at, label(sec, n)); put(478, at, marks(m)); put(520, at, co)
+        for i, l in enumerate(lines):
+            put(80, y + 14 * i, l)
+        y += 14 * len(lines) + 5
+    return doc.tobytes()
+
+
+BARE = [("A", 1, ["Briefly describe the layers of the TCP/IP protocol suite and state the", "main function of each layer."], 2, "CO1"), ("A", 2, ["List two applications of UDP."], 2, "CO2"),
+        ("B", 1, ["A link has a delay of 20 ms and a bandwidth of 1 Mbps. If each frame", "contains 1,000 bytes of data, calculate the minimum sender window size", "required to achieve 100% utilization."], 6, "CO2"),
+        ("B", 2, ["Draw the IPv4 header format."], 6, "CO3"), ("C", 1, ["Explain congestion control in TCP with", "an example."], 4, "CO4")]
+
+
+@pytest.mark.parametrize("label,marks,middle", [(lambda s, n: f"Q {s}{n}", str, True), (lambda s, n: f"{s}-{n}", lambda m: f"{m // 2}+{m // 2}", False)])
+def test_paper_in_columns_without_rules(label, marks, middle):
+    b = bare_paper(BARE, label, marks, middle)
+    r = qp.parse_questions(extract(b, "pdf", b)["pages"])
+    assert [(q["label"], q["marks"], q["courseOutcome"], q["text"]) for q in r["questions"]] == [(f"Q{s}{n}", m, co, " ".join(l)) for s, n, l, m, co in BARE]
+    assert r["obtained"] == 20 and not [w for w in r["warnings"] if "Marks" in w or "marks" in w]
+
+
+def test_marks_with_a_unit_and_marks_printed_once_per_section():
+    rows = [(None, "SECTION A"), *[(f"Q {i}", ["Define term number %d." % i], "10" if i == 3 else "", "CO1") for i in range(1, 6)], (None, "SECTION B"), ("Q 6", ["Explain paging in detail."], "20 Marks", "CO2")]
+    b = table_paper([("S.No.", [""], "Marks", "CO"), *rows])
+    assert [q["marks"] for q in qp.parse_questions(extract(b, "pdf", b)["pages"])["questions"]] == [2, 2, 2, 2, 2, 20]
+
+
+def test_solved_paper_keeps_question_and_answer_apart():
+    rows = [(None, "SECTION A"), *[(f"Q A{i}", [f"What is the purpose of layer {i}?", "Solution: It does its own work."], "10", "CO1") for i in (1, 2, 3)]]
+    b = table_paper([("S.No.", [""], "Marks", "CO"), *rows])
+    qs = qp.parse_questions(extract(b, "pdf", b)["pages"])["questions"]
+    assert [(q["text"], q["solution"]) for q in qs] == [(f"What is the purpose of layer {i}?", "It does its own work.") for i in (1, 2, 3)]
+
+
+def test_second_paper_in_a_file_is_not_mixed_in():
+    import pymupdf
+    a, b = (table_paper(TABLE) for _ in range(2))
+    doc = pymupdf.open(stream=a); doc.insert_pdf(pymupdf.open(stream=b)); b = doc.tobytes()
+    r = qp.parse_questions(extract(b, "pdf", b)["pages"])
+    assert len(r["questions"]) == 6 and any("second paper starts on page 2" in w for w in r["warnings"])
+
+
+def test_syllabus_with_headings_before_colons():
+    from app.syllabus import parse_syllabus
+    text = ("Course: Computer Networks\nCourse Code: CSE3101\nE. Syllabus: Introduction, History of Networks, Application Layer: Basic Protocols, Transport Layer: Services, Reliable Design Concepts. "
+            "PerformanceAnalysis: Time Complexity, predicate logic Greedy Strategy: Introduction, Knapsack Problem. F. REFERENCES 1. Kurose")
+    r = parse_syllabus([dict(number=1, blocks=[dict(text=t) for t in text.split("\n")])])
+    assert [(m["title"], [t["name"] for t in m["topics"]]) for m in r["modules"]] == [("Introduction", ["History of Networks"]), ("Application Layer", ["Basic Protocols"]), ("Transport Layer", ["Transport Layer services", "Reliable Design Concepts"]),
+        ("Performance Analysis", ["Time Complexity", "Predicate logic"]), ("Greedy Strategy", ["Introduction to greedy Strategy", "Knapsack Problem"])]
+
+
+def test_plain_text_file():
+    b = "int main() {\n    return 0;\n}\n".encode()
+    r = extract(b, "txt", to_pdf(b, "txt"))
+    assert r["pageCount"] == 1 and "return 0;" in r["pages"][0]["text"]
+
+
+def test_a_star_is_not_the_article():
+    from app.text import key
+    assert [key(t) for t in ("A* algorithm", "AO*", "A® search", "find a path", "a*b")] == ["astar algorithm", "aostar", "astar search", "find a path", "a b"]
+    topics = [dict(id="a", name="A* algorithm", aliases=["A*", "A"]), dict(id="b", name="Semantic networks", aliases=[])]
+    hits = lambda t: set(sem.topic_hits(sem.tokens(t), topics))
+    assert hits("A bag contains a red ball") == set() and hits("Contrast between A* and AO*.") == {"a"} and hits("How is a heuristic related to A*?") == {"a"}

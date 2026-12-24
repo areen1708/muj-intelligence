@@ -15,6 +15,8 @@ export interface PQuestion {
   order: number; section: string | null; number: string; sub: string | null; label: string; context: string | null; text: string; marks: number | null; type: string;
   isNumerical: boolean; bloom: string | null; bloomPrinted: boolean; courseOutcome: string | null; choiceGroup: string | null; choiceOption: string | null; page: number;
   regions: { page: number; rect: number[] }[]; confidence: number;
+  /** worked answer printed under the question, on papers that come with solutions */
+  solution?: string;
 }
 export interface PTopic { name: string; key: string; aliases: { alias: string; origin: string }[]; lectures: number[]; children: PTopic[] }
 export interface BankTopic { id: string; name: string; aliases: string[]; module?: string; parentId: string | null; prerequisites: string[] }
@@ -46,7 +48,7 @@ export const ai = {
     return (await send("/extract", { method: "POST", body: f })).json() as Promise<{ pageCount: number; pages: PPage[]; ocrUsed: boolean; confidence: number; pdfBase64: string | null }>;
   },
   parseQuestions: (pages: PPage[], source: string) =>
-    post<{ meta: Record<string, any>; questions: PQuestion[]; choiceRules: Record<string, { pick: number; evidence: string }>; sections: any[]; warnings: string[] }>("/parse-questions", { pages, source }),
+    post<{ meta: Record<string, any>; questions: PQuestion[]; choiceRules: Record<string, { pick: number; evidence: string }>; sections: any[]; warnings: string[]; obtained: number }>("/parse-questions", { pages, source }),
   parseSyllabus: (pages: PPage[]) =>
     post<{ modules: { number: number; title: string; topics: PTopic[] }[]; outcomes: any[]; dependencies: { topic: string; prerequisite: string }[]; warnings: string[] }>("/parse-syllabus", { pages }),
   embed: async (texts: string[]) => (texts.length ? (await post<{ vectors: number[][] }>("/embed", { texts })).vectors : []),

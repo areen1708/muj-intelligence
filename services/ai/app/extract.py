@@ -12,6 +12,7 @@ import shutil
 import statistics
 import subprocess
 import tempfile
+import textwrap
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -48,10 +49,21 @@ def soffice() -> str:
     raise ExtractionError("LibreOffice is not installed, so Office files cannot be converted")
 
 
+def text_pdf(text: str) -> bytes:
+    """Plain text and code, set in a fixed-width font so that indentation survives."""
+    lines = [part for line in text.expandtabs(4).splitlines() for part in (textwrap.wrap(line, 95, drop_whitespace=False, subsequent_indent="    ") or [""])]
+    with pymupdf.open() as doc:
+        for i in range(0, max(len(lines), 1), 58):
+            doc.new_page(width=595, height=842).insert_text((40, 50), lines[i:i + 58], fontname="cour", fontsize=9, lineheight=1.4)
+        return doc.tobytes()
+
+
 def to_pdf(data: bytes, ext: str) -> bytes:
     """Return a PDF rendition. The input bytes are never modified."""
     if ext == "pdf":
         return data
+    if ext == "txt":
+        return text_pdf(data.decode("utf-8-sig", errors="replace"))
     if ext in IMAGES:
         try:
             with pymupdf.open(stream=data, filetype=ext) as img:

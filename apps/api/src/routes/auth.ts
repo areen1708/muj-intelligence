@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { rateLimit } from "express-rate-limit";
 import { cfg } from "../config.ts";
@@ -7,12 +8,15 @@ import { HttpError } from "../lib/errors.ts";
 import { route } from "../lib/router.ts";
 import { removeResource } from "../services/uploads.ts";
 
-const limit = rateLimit({ windowMs: 15 * 60_000, limit: cfg.NODE_ENV === "test" ? 10_000 : 20, standardHeaders: true, legacyHeaders: false, message: { error: { code: "RATE_LIMITED", message: "Too many attempts. Please wait a few minutes." } } });
+const limit = rateLimit({ windowMs: 15 * 60_000, limit: cfg.NODE_ENV === "test" ? 10_000 : 20, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false, message: { error: { code: "RATE_LIMITED", message: "Too many attempts. Please wait a few minutes." } } });
 const email = z.email().max(200).transform((s) => s.toLowerCase());
 const password = z.string().min(10, "Use at least 10 characters").max(72); // bcrypt ignores everything after 72 bytes
+const same = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
 const me = async (id: string) => db.user.findUniqueOrThrow({ where: { id }, select: { id: true, email: true, name: true, role: true, allowExternalAi: true, language: true, createdAt: true, enrolments: { select: { subjectId: true } } } });
 
-route("post", "/auth/register", { tag: "Account", summary: "Create a student account", public: true, pre: [limit], body: z.object({ email, name: z.string().trim().min(1).max(80), password }) }, async ({ body, res }) => {
+route("get", "/auth/signup", { tag: "Account", summary: "Whether an invite code is needed", public: true }, async () => ({ inviteRequired: !!cfg.SIGNUP_CODE }));
+route("post", "/auth/register", { tag: "Account", summary: "Create a student account", public: true, pre: [limit], body: z.object({ email, name: z.string().trim().min(1).max(80), password, invite: z.string().trim().max(200).optional() }) }, async ({ body, res }) => {
+  if (cfg.SIGNUP_CODE && !same(body.invite ?? "", cfg.SIGNUP_CODE)) throw new HttpError(403, "INVITE_REQUIRED", "This is a private beta. Ask the person who runs it for the invite code.");
   if (await db.user.findUnique({ where: { email: body.email } })) throw new HttpError(409, "EMAIL_TAKEN", "An account with this email already exists");
   const uni = await db.university.findFirst({ include: { subjects: { where: { offerings: { some: {} } }, select: { id: true } } } });
   const u = await db.user.create({ data: { email: body.email, name: body.name, passwordHash: await hashPassword(body.password), universityId: uni?.id, enrolments: { create: uni?.subjects.map((s) => ({ subjectId: s.id })) ?? [] } } });

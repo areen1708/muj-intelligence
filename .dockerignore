@@ -10,3 +10,5 @@ test-results
 playwright-report
 packages/database/src/generated
 apps/web/public/pdfjs
+course-materials
+models

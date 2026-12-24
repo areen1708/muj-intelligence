@@ -23,9 +23,8 @@
 - Marks for answers are estimates. Submitted code is never executed.
 
 ## Operation
-- CI builds both Docker images, but the whole application has not yet been started with `docker compose up`. The compose file passes `docker compose config`.
 - `npm run setup` was tested on a clean copy on Linux, not on a real Mac.
-- No email service: no address verification and no "forgot password".
+- No email service: no address verification, and a forgotten password is reset on the server (see [DEPLOYMENT.md](DEPLOYMENT.md)).
 - Virus scanning runs only if `CLAMSCAN_PATH` is set.
 - PyMuPDF is licensed under **AGPL-3.0**. Offering this to others over a network means publishing your source or buying a commercial licence.
 

@@ -72,7 +72,9 @@ export async function ingest(user: AuthUser, filename: string, data: Buffer, met
     if (!r) throw notFound("Document");
     if (r.ownerId !== user.id && !(r.visibility !== "PRIVATE" && atLeast(user, "REVIEWER"))) throw forbidden();
     if (r.currentVersion?.contentHash === contentHash) return { outcome: "UNCHANGED", resourceId, message: "The file is identical to the current version" };
-    version = (r.versions[0]?.version ?? 0) + 1;
+    const last = r.versions[0]; // an import that is run again must not queue files a second time that are still waiting
+    if (last?.contentHash === contentHash && (last.status === "QUEUED" || last.status === "PROCESSING")) return { outcome: "UNCHANGED", resourceId, message: "The file is already waiting to be processed" };
+    version = (last?.version ?? 0) + 1;
   }
   await storage.put(storageKey, data, MIME[fileType]);
   try {

@@ -1,5 +1,6 @@
-import * as pdfjs from "pdfjs-dist";
-import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+// The legacy build also runs on phones whose browser is a few years old.
+import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
+import worker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 pdfjs.GlobalWorkerOptions.workerSrc = worker;
 export type Pdf = pdfjs.PDFDocumentProxy;

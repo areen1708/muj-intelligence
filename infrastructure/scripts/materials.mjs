@@ -8,7 +8,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 const ROOT = path.resolve(import.meta.dirname, "../.."), M = JSON.parse(readFileSync(path.join(ROOT, "infrastructure/course-materials.json"), "utf8"));
-const DIR = path.resolve(ROOT, process.env.MATERIALS_DIR || "course-materials"), API = `http://localhost:${process.env.API_PORT || 4000}/api/v1`;
+const DIR = path.resolve(ROOT, process.env.MATERIALS_DIR || "course-materials"), BASE = (process.env.MATERIALS_URL || `http://localhost:${process.env.API_PORT || 4000}`).replace(/\/$/, ""), API = `${BASE}/api/v1`; // MATERIALS_URL: a deployed installation
 const say = (s) => console.log(`[materials] ${s}`), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const page = `https://github.com/${M.repository}/releases`;
 class Stop extends Error {}
@@ -60,9 +60,15 @@ async function collect() {
 
 async function load() {
   const env = existsSync(path.join(ROOT, ".env")) ? Object.fromEntries(readFileSync(path.join(ROOT, ".env"), "utf8").split("\n").map((l) => l.match(/^([A-Z_]+)=(.*)$/)).filter(Boolean).map((m) => [m[1], m[2].replace(/^"(.*)"$/, "$1")])) : {};
+  if (process.env.MATERIALS_URL && !(process.env.MATERIALS_EMAIL && process.env.MATERIALS_PASSWORD)) throw new Stop("For a deployed installation also set MATERIALS_EMAIL and MATERIALS_PASSWORD.");
+  if (/^http:/.test(BASE) && !/^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(BASE)) throw new Stop("MATERIALS_URL has to start with https://, otherwise the password would be sent readable.");
   let cookie = "";
   const call = async (method, url, body) => {
-    const r = await fetch(API + url, { method, headers: { cookie, ...(body && !(body instanceof FormData) ? { "content-type": "application/json" } : {}) }, body: body && !(body instanceof FormData) ? JSON.stringify(body) : body });
+    let r; for (let i = 1; ; i++) { // reading may be repeated, so a short network fault does not end a long import
+      try { r = await fetch(API + url, { method, headers: { cookie, ...(body && !(body instanceof FormData) ? { "content-type": "application/json" } : {}) }, body: body && !(body instanceof FormData) ? JSON.stringify(body) : body }); if (method !== "GET" || ![502, 503, 504].includes(r.status) || i > 20) break; }
+      catch (e) { if (method !== "GET" || i > 20) throw new Stop(`${BASE} cannot be reached: ${e.cause?.code ?? e.message}. It is safe to run this again.`); }
+      await sleep(3000);
+    }
     const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Stop(`${method} ${url}: ${j.error?.message ?? r.status}`), { status: r.status });
     if (url === "/auth/login") cookie = r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
     return j.data;

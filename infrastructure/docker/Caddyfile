@@ -1,0 +1,8 @@
+# The certificate is obtained and renewed automatically.
+{$DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 550MB
+	}
+	reverse_proxy app:4000
+}

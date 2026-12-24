@@ -1,0 +1,28 @@
+# Private deployment on one server: HTTPS, restarts, daily backups.
+# docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build        see docs/DEPLOYMENT.md
+x-run: &run { restart: unless-stopped, logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } } }
+services:
+  db: { <<: *run }
+  ai: { <<: *run }
+  app:
+    <<: *run
+    environment:
+      WEB_ORIGIN: "https://${DOMAIN:?set DOMAIN in .env}"
+      COOKIE_SECURE: "true"
+      TRUST_PROXY: "1"
+      SIGNUP_CODE: "${SIGNUP_CODE:?set SIGNUP_CODE in .env}"
+  proxy:
+    <<: *run
+    image: caddy:2-alpine
+    environment: { DOMAIN: "${DOMAIN}" }
+    ports: ["80:80", "443:443"]
+    volumes: ["./infrastructure/docker/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    depends_on: { app: { condition: service_healthy } }
+  backup:
+    <<: *run
+    image: pgvector/pgvector:pg17
+    environment: { PGHOST: db, PGUSER: muj, PGDATABASE: muj, PGPASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}", KEEP: "${BACKUP_KEEP:-3}" }
+    entrypoint: ["bash", "/backup.sh"]
+    volumes: ["./infrastructure/scripts/docker-backup.sh:/backup.sh:ro", "files:/files:ro", "${BACKUP_DIR:-./backups}:/backups"]
+    depends_on: { db: { condition: service_healthy } }
+volumes: { caddy: {} }

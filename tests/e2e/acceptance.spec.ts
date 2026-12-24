@@ -21,7 +21,7 @@ test("twenty-step acceptance", async ({ browser }) => {
     await a.goto("/pyqs"); await expect(a.getByText("26 questions")).toBeVisible(); await a.getByLabel("Topic", { exact: true }).selectOption({ label: "Paging" }); await expect(a.getByRole("button", { name: "Explain paging with a neat diagram." })).toBeVisible();
   });
   await test.step("8-10 a student opens the smart reader and Paging is already underlined", async () => {
-    await s.goto("/"); await s.getByRole("button", { name: "Create an account" }).click(); await s.getByLabel("Name").fill("Asha Student"); await s.getByLabel("Email").fill("asha@e2e.test"); await s.getByLabel("Password").fill(PASS); await s.getByRole("button", { name: "Create account" }).click(); await expect(s.getByText("Hello, Asha")).toBeVisible();
+    await s.goto("/"); await s.getByRole("button", { name: "Create an account" }).click(); await s.getByLabel("Name").fill("Asha Student"); await s.getByLabel("Email").fill("asha@e2e.test"); await s.getByLabel("Password").fill(PASS); await s.getByLabel("Invite code").fill("e2e-invite-code"); await s.getByRole("button", { name: "Create account" }).click(); await expect(s.getByText("Hello, Asha")).toBeVisible();
     await s.getByRole("link", { name: "Smart Reader" }).click(); await s.getByRole("link", { name: /^5 Paging/ }).click(); await expect(s).toHaveURL(/page=5/); lecture = s.url().match(/read\/([^?]+)/)![1]; await expect(s.locator("[data-topic=Paging]").first()).toBeVisible();
     // The mark sits on the word itself: compare it with the text layer drawn by pdf.js.
     const mark = await s.locator("[data-topic=Paging]").first().boundingBox(), word = await s.locator(".textLayer span", { hasText: /^Paging$/ }).first().boundingBox(); expect(Math.abs(mark!.x - word!.x)).toBeLessThan(8); expect(Math.abs(mark!.width - word!.width)).toBeLessThan(14); expect(Math.abs(mark!.y + mark!.height / 2 - word!.y - word!.height / 2)).toBeLessThan(10);
@@ -54,7 +54,7 @@ test("twenty-step acceptance", async ({ browser }) => {
 });
 
 test("private uploads stay private, and a student cannot open admin pages", async ({ browser }) => {
-  const mk = async (n: string) => { const p = await (await browser.newContext()).newPage(); await p.request.post("/api/v1/auth/register", { data: { name: n, email: `${n}@e2e.test`, password: PASS } }); return p; }, x = await mk("xavi"), y = await mk("yara");
+  const mk = async (n: string) => { const p = await (await browser.newContext()).newPage(); await p.request.post("/api/v1/auth/register", { data: { name: n, email: `${n}@e2e.test`, password: PASS, invite: "e2e-invite-code" } }); return p; }, x = await mk("xavi"), y = await mk("yara");
   await x.goto("/materials"); await x.getByLabel("Subject", { exact: true }).selectOption({ label: "CSC2201 Operating Systems" }); await x.getByRole("button", { name: "Upload", exact: true }).first().click(); await x.getByRole("dialog").locator("input[type=file]").setInputFiles(fx("Lecture_09_File_and_Disk.pptx")); await x.getByRole("dialog").getByRole("button", { name: "Upload" }).click(); const link = x.getByRole("link", { name: "CSC2201 Lecture 09 File and Disk", exact: true }); await expect(link).toBeVisible({ timeout: 30_000 }); const url = (await link.getAttribute("href"))!;
   await y.goto(url); await expect(y.getByRole("alert")).toBeVisible(); await y.goto("/admin"); await expect(y.getByText("This page does not exist")).toBeVisible();
 });

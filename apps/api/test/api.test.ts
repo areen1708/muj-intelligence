@@ -46,6 +46,31 @@ describe("catalogue", () => {
 });
 describe("accounts", () => {
   it("rejects weak, duplicate and wrong credentials", async () => { const r = request(app); await r.post("/api/v1/auth/register").send({ email: "x@t.test", name: "x", password: "short" }).expect(400); await r.post("/api/v1/auth/register").send({ email: "ALICE@t.test", name: "x", password: P }).expect(409); await r.post("/api/v1/auth/login").send({ email: "alice@t.test", password: "wrong-password" }).expect(401); await r.get("/api/v1/subjects").expect(401); });
+  it("needs the invite code when one is set, and says nothing about existing accounts without it", async () => {
+    const { cfg } = await import("../src/config.ts"), reg = (email: string, invite?: string) => request(app).post("/api/v1/auth/register").send({ email, name: "n", password: P, invite });
+    expect((await request(app).get("/api/v1/auth/signup")).body.data).toEqual({ inviteRequired: false }); cfg.SIGNUP_CODE = "friends-only-2026";
+    try {
+      expect((await request(app).get("/api/v1/auth/signup")).body.data).toEqual({ inviteRequired: true });
+      for (const [mail, code] of [["new@t.test", undefined], ["new@t.test", ""], ["new@t.test", "friends-only-2025"], ["alice@t.test", "wrong"]] as const) { const r = await reg(mail, code); expect([r.status, r.body.error.code, r.headers["set-cookie"]]).toEqual([403, "INVITE_REQUIRED", undefined]); }
+      expect(await db.user.findUnique({ where: { email: "new@t.test" } })).toBeNull(); await reg("new@t.test", " friends-only-2026 ").expect(200);
+      await request(app).post("/api/v1/auth/login").send({ email: "alice@t.test", password: P }).expect(200);
+    } finally { cfg.SIGNUP_CODE = undefined; }
+  });
+  it("nothing but sign-in is available without an account, and pages ask search engines to stay away", async () => {
+    const { registry } = await import("../src/lib/router.ts"); expect(registry.filter((r) => r.spec.public).map((r) => `${r.method} ${r.path}`).sort()).toEqual(["get /auth/me", "get /auth/signup", "post /auth/login", "post /auth/logout", "post /auth/register"]);
+    for (const r of registry.filter((r) => !r.spec.public)) expect((await (request(app) as any)[r.method](`/api/v1${r.path.replace(/:\w+/g, "1")}`)).status, `${r.method} ${r.path}`).toBe(401);
+    for (const q of ["", "?original=true"]) await request(app).get(`/api/v1/documents/${ete}/file${q}`).expect(401);
+    expect((await request(app).get("/api/health")).headers["x-robots-tag"]).toBe("noindex, nofollow");
+  });
+  it("limits what one student can store, but not reviewers", async () => {
+    const { cfg } = await import("../src/config.ts"), was = cfg.STUDENT_STORAGE_MB, send = (a: Agent) => a.post("/api/v1/uploads").field("subjectId", os).field("category", "FACULTY_NOTES").attach("files", Buffer.alloc(1500, "Paging notes. "), "quota.txt");
+    try { cfg.STUDENT_STORAGE_MB = 0.001; const r = await send(bob); expect([r.status, r.body.error.code]).toEqual([413, "QUOTA"]); const ok = await send(admin); expect(ok.status).toBe(200); await admin.delete(`/api/v1/documents/${ok.body.data[0].resourceId}`).expect(200); } finally { cfg.STUDENT_STORAGE_MB = was; await drain(); }
+  });
+  it("the reset command replaces the password and signs out every device", async () => {
+    const a = await agent("forgot@t.test"), { execFileSync } = await import("node:child_process"), out = execFileSync("npm", ["run", "-s", "account", "--", "reset", "FORGOT@t.test"], { cwd: path.join(ROOT, "apps/api"), encoding: "utf8" });
+    expect((await a.get("/api/v1/subjects")).status).toBe(401); await request(app).post("/api/v1/auth/login").send({ email: "forgot@t.test", password: P }).expect(401);
+    await request(app).post("/api/v1/auth/login").send({ email: "forgot@t.test", password: out.match(/: (\S+)\n/)![1] }).expect(200);
+  });
   it("cannot self-assign a role", async () => { await request(app).post("/api/v1/auth/register").send({ email: "evil@t.test", name: "e", password: P, role: "ADMIN" }).expect(200); expect((await db.user.findUniqueOrThrow({ where: { email: "evil@t.test" } })).role).toBe("STUDENT"); await alice.patch("/api/v1/auth/me").send({ role: "ADMIN" }).expect(200); expect((await get(alice, "/auth/me")).role).toBe("STUDENT"); });
   it("stores only a hash of the session token and refuses other origins", async () => { const r = await request(app).post("/api/v1/auth/login").send({ email: "bob@t.test", password: P }), c = r.headers["set-cookie"][0]; expect(c).toMatch(/HttpOnly.*SameSite=Lax/i); const token = c.match(/muj_session=([^;]+)/)![1]; expect(await db.session.findUnique({ where: { id: token } })).toBeNull(); await bob.post("/api/v1/ai/chat").set("Origin", "https://evil.example").send({}).expect(403); });
   it("every admin route refuses students", async () => { const { registry } = await import("../src/lib/router.ts"); const rs = registry.filter((r) => r.path.startsWith("/admin") || r.path.startsWith("/imports")); expect(rs.length).toBeGreaterThan(25); for (const r of rs) expect((await (alice as any)[r.method](`/api/v1${r.path.replace(/:\w+/g, "1")}`).send({})).status, `${r.method} ${r.path}`).toBe(403); });
@@ -145,6 +170,11 @@ describe("imports and jobs", () => {
   it("imports a ZIP, reports failures honestly, and skips everything on a second run", async () => {
     const z = zip([{ name: "CSC2201/Assignment/CSC2201_Assignment_2.docx", data: await readFile(fx("Assignment_2.docx")) }, { name: "CSC2101/PYQ/ETE_2023-24.pdf", data: Buffer.from("%PDF-1.4") }, { name: "CSC2201/lecture.pdf", data: Buffer.from("not a pdf") }]), go = async () => wait((await admin.post("/api/v1/imports").attach("file", z, "a.zip").expect(200)).body.data.id);
     const a = await go(); expect(a.logs.map((l: any) => l.outcome).sort()).toEqual(["FAILED", "FAILED", "IMPORTED"]); expect(a.logs.find((l: any) => l.item === "ETE_2023-24.pdf").detail).toContain("not in the Semester 4 catalogue"); await drain(); const b = await go(); expect(b.logs.find((l: any) => l.item.includes("Assignment")).outcome).toMatch(/DUPLICATE|UNCHANGED/);
+  });
+  it("an import that is run again does not queue waiting files twice", async () => {
+    const z = zip([{ name: "CSC2201/Lectures/again.txt", data: Buffer.from("Paging divides memory into frames of a fixed size.") }]), go = async () => wait((await admin.post("/api/v1/imports").attach("file", z, "a.zip").expect(200)).body.data.id);
+    const [one, two] = [await go(), await go()], id = one.logs[0].resourceId; expect([one.logs[0].outcome, two.logs[0].outcome]).toEqual(["IMPORTED", "UNCHANGED"]);
+    expect(await db.resourceVersion.count({ where: { resourceId: id } })).toBe(1); await admin.delete(`/api/v1/documents/${id}`).expect(200); await drain();
   });
   it("a manifest cannot reach hosts that are not authorised", async () => { const r = await wait((await admin.post("/api/v1/imports").attach("file", Buffer.from("filename,url,authorised\nCSC2201_ETE_2021-22.pdf,https://169.254.169.254/x.pdf,yes\n"), "m.csv").expect(200)).body.data.id); expect(r.logs[0]).toMatchObject({ outcome: "FAILED" }); expect(r.logs[0].detail).toContain("not on the list"); });
   it("recovers a job whose worker died, and leaves a healthy one alone", async () => { const v = (await db.resource.findUniqueOrThrow({ where: { id: ete } })).currentVersionId!, dead = await db.processingJob.create({ data: { type: "PROCESS_DOCUMENT", versionId: v, subjectId: os, status: "RUNNING", attempts: 1, heartbeat: new Date(Date.now() - 200_000) } }), live = await db.processingJob.create({ data: { type: "PROCESS_DOCUMENT", versionId: v, status: "RUNNING", attempts: 1, heartbeat: new Date() } }); await drain(); expect((await db.processingJob.findUniqueOrThrow({ where: { id: dead.id } })).status).toBe("DONE"); expect((await db.processingJob.findUniqueOrThrow({ where: { id: live.id } })).status).toBe("RUNNING"); await db.processingJob.delete({ where: { id: live.id } }); });

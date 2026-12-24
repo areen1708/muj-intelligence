@@ -14,5 +14,6 @@ export function Auth() {
     {err && <p role="alert" className="text-sm text-bad">{err}</p>}
     <Button type="submit" kind="primary" className="w-full" busy={busy}>{reg ? "Create account" : "Sign in"}</Button>
     <p className="text-center text-sm text-sub">{reg ? "Already registered?" : "New here?"} <button type="button" className="font-medium text-ink underline underline-offset-3" onClick={() => { setReg(!reg); setErr(""); }}>{reg ? "Sign in" : "Create an account"}</button></p>
+    <p className="text-center text-xs text-faint"><a href="/privacy" className="underline underline-offset-3">Privacy and terms</a></p>
   </form></main>;
 }

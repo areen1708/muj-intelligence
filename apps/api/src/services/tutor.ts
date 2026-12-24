@@ -12,7 +12,7 @@ import { embedQuery, searchPages, searchQuestions } from "./retrieval.ts";
 import { solve } from "./solvers.ts";
 
 export interface Source { marker: number; label: string; kind: "LECTURE" | "QUESTION" | "HANDOUT" | "SOLUTION"; resourceId: string; versionId: string; page: number; questionId?: string; text: string; private: boolean; title?: string }
-export interface Ask { subjectId: string; message: string; mode: string; language: "hinglish" | "english" | "hindi"; resourceId?: string; page?: number; questionId?: string; topicId?: string; selection?: string; history?: { role: "user" | "assistant"; content: string }[] }
+export interface Ask { subjectId: string; message: string; mode: string; language: "hinglish" | "english" | "hindi"; resourceId?: string; page?: number; questionId?: string; topicId?: string; selection?: string; history?: { role: "user" | "assistant"; content: string; private?: boolean }[] }
 
 const pageInclude = { version: { include: { resource: true } }, blocks: { orderBy: { order: "asc" as const }, select: { kind: true, text: true, correctedText: true } }, topicMappings: true } as const;
 const docName = (r: { title: string; category: string }) => r.title.replace(/^[A-Z]{2,4}\d{4}\s*/, "") || CATEGORY_LABEL[r.category];
@@ -179,8 +179,10 @@ export async function answer(u: AuthUser, a: Ask) {
   const withheld = g.sources.length - sendable.length;
   let text: string | null = null, engine = "extractive", notes: string[] = [];
   if (sendable.length || computed.length) {
-    const p = buildPrompt(a, sendable, computed, worked);
-    const r = await llm("tutor", u.id, { system: p.system, messages: [...(a.history ?? []).slice(-6), { role: "user", content: p.user }] });
+    // Text selected inside a private document is part of that document.
+    const secret = external && !!a.selection && !!a.resourceId && !!(await db.resource.findFirst({ where: { id: a.resourceId, visibility: { not: "PUBLIC" } }, select: { id: true } }));
+    const p = buildPrompt(secret ? { ...a, selection: undefined } : a, sendable, computed, worked);
+    const r = await llm("tutor", u.id, { system: p.system, messages: [...(a.history ?? []).filter((m) => !(external && m.private)).slice(-6).map(({ role, content }) => ({ role, content })), { role: "user", content: p.user }] });
     if (r.text !== null) { text = r.text; engine = r.engine; } else notes.push(r.reason);
   }
   let supported = true;

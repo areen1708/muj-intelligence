@@ -8,7 +8,7 @@ interface LlmReply { text: string; inputTokens: number; outputTokens: number }
 interface Provider { name: string; model: string; local: boolean; chat(r: LlmRequest): Promise<LlmReply> }
 
 async function call(url: string, headers: Record<string, string>, body: object) {
-  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(240_000) });
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(isLocal(url) ? 240_000 : 60_000) });
   if (!r.ok) throw new Error(`Provider answered ${r.status}: ${(await r.text()).slice(0, 300)}`);
   return r.json() as any;
 }
@@ -39,6 +39,8 @@ export async function monthSpend() {
   return (await db.aiUsage.aggregate({ where: { createdAt: { gte: from } }, _sum: { costUsd: true } }))._sum.costUsd ?? 0;
 }
 
+let held = 0; // per process; one API process serves the beta
+
 /** Returns null when no provider is configured, the budget is used up, or the call fails; callers then use the offline path.
  *  `reason` says which, so the UI can be honest about it. */
 export async function llm(feature: string, userId: string, r: LlmRequest): Promise<{ text: string; engine: string } | { text: null; reason: string }> {
@@ -46,12 +48,15 @@ export async function llm(feature: string, userId: string, r: LlmRequest): Promi
   if (!p) return { text: null, reason: "No AI provider is configured" };
   const priced = cfg.LLM_INPUT_USD_PER_MTOK > 0 || cfg.LLM_OUTPUT_USD_PER_MTOK > 0;
   if (!p.local && !priced) return { text: null, reason: "Set LLM_INPUT_USD_PER_MTOK and LLM_OUTPUT_USD_PER_MTOK so the spending limit can be enforced" };
-  if (!p.local && (await monthSpend()) >= cfg.LLM_MONTHLY_BUDGET_USD) return { text: null, reason: "The monthly AI budget is used up" };
+  // Money that calls still running may cost is held back, so many questions at once cannot pass the limit together.
+  const chars = r.system.length + r.messages.reduce((n, m) => n + m.content.length, 0), hold = p.local ? 0 : ((chars / 3) * cfg.LLM_INPUT_USD_PER_MTOK + (r.maxTokens ?? 1500) * cfg.LLM_OUTPUT_USD_PER_MTOK) / 1e6;
+  if (!p.local) { const spent = await monthSpend(); if (spent + held + hold > cfg.LLM_MONTHLY_BUDGET_USD) return { text: null, reason: "The monthly AI budget is used up" }; held += hold; }
   const t0 = Date.now(), log = (x: Partial<LlmReply>, ok: boolean) => db.aiUsage.create({ data: { userId, feature, provider: p.name, model: p.model, inputTokens: x.inputTokens ?? 0, outputTokens: x.outputTokens ?? 0, ok, latencyMs: Date.now() - t0,
     costUsd: p.local ? 0 : ((x.inputTokens ?? 0) * cfg.LLM_INPUT_USD_PER_MTOK + (x.outputTokens ?? 0) * cfg.LLM_OUTPUT_USD_PER_MTOK) / 1e6 } });
   try {
     const out = await p.chat(r); await log(out, !!out.text.trim());
     return out.text.trim() ? { text: out.text.trim(), engine: `${p.name}/${p.model}` } : { text: null, reason: "The AI provider returned an empty answer" };
   } catch (e: any) { console.error(`[llm] ${e.message}`); await log({}, false); return { text: null, reason: "The AI provider could not be reached" }; }
+  finally { held -= hold; }
 }
 export const llmIsLocal = () => { try { return provider()?.local ?? true; } catch { return true; } };

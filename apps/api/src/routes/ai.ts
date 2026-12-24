@@ -13,8 +13,10 @@ const ask = z.object({ subjectId: z.string(), message: z.string().trim().min(1).
 const chat = z.object({ ...ask.shape, conversationId: z.string().optional() });
 async function reply(user: any, body: z.infer<typeof chat>) {
   const { conversationId, ...a } = body; if (!(await db.subject.findUnique({ where: { id: a.subjectId } }))) throw notFound("Subject");
-  const c = conversationId ? await db.aiConversation.findFirst({ where: { id: conversationId, userId: user.id }, include: { messages: { orderBy: { createdAt: "desc" }, take: 6 } } }) : null; if (conversationId && !c) throw notFound("Conversation");
-  const q: Ask = { ...a, language: a.language ?? user.language, history: c?.messages.reverse().map((m) => ({ role: m.role as any, content: m.content })) }, r = await answer(user, q);
+  const c = conversationId ? await db.aiConversation.findFirst({ where: { id: conversationId, userId: user.id }, include: { messages: { orderBy: { createdAt: "desc" }, take: 6, include: { citations: { select: { resourceId: true } } } } } }) : null; if (conversationId && !c) throw notFound("Conversation");
+  // An earlier answer that quoted a private document must not reach an outside AI provider by the back door.
+  const quoted = c?.messages.flatMap((m) => m.citations.map((x) => x.resourceId)) ?? [], hidden = new Set((quoted.length ? await db.resource.findMany({ where: { id: { in: quoted }, visibility: { not: "PUBLIC" } }, select: { id: true } }) : []).map((x) => x.id));
+  const q: Ask = { ...a, language: a.language ?? user.language, history: c?.messages.reverse().map((m) => ({ role: m.role as any, content: m.content, private: m.citations.some((x) => hidden.has(x.resourceId)) })) }, r = await answer(user, q);
   const conv = c ?? (await db.aiConversation.create({ data: { userId: user.id, subjectId: a.subjectId, title: a.message.slice(0, 80) } }));
   await db.aiMessage.create({ data: { conversationId: conv.id, role: "user", content: a.message, mode: a.mode, language: q.language } });
   const m = await db.aiMessage.create({ data: { conversationId: conv.id, role: "assistant", content: r.text, mode: a.mode, language: q.language, engine: r.engine, meta: { supported: r.supported, notes: r.notes }, citations: { create: r.citations.map((s) => ({ marker: s.marker, label: s.label, resourceId: s.resourceId, versionId: s.versionId, page: s.page, questionId: s.questionId, snippet: s.text.slice(0, 400) })) } }, include: { citations: { orderBy: { marker: "asc" } } } });

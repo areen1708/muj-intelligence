@@ -5,9 +5,10 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { postgres: [pg17, pg18] } } # 17 in Docker Compose, 18 from Homebrew on a Mac
     services:
       db:
-        image: pgvector/pgvector:pg17
+        image: pgvector/pgvector:${{ matrix.postgres }}
         env: { POSTGRES_USER: muj, POSTGRES_PASSWORD: muj, POSTGRES_DB: muj_test }
         ports: ["5432:5432"]
         options: --health-cmd "pg_isready -U muj" --health-interval 5s --health-retries 12

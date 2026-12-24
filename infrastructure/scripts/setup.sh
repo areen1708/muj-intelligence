@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 need() { command -v "$1" >/dev/null || { echo "Missing: $1. $2"; MISSING=1; }; }
 MISSING=0
 need node "Install Node 22 or newer: brew install node@22"
-need psql "Install PostgreSQL with pgvector: brew install postgresql@17 pgvector (or use Docker, see README)"
+need psql "Install PostgreSQL with pgvector: brew install postgresql@18 pgvector (or use Docker, see README)"
 need tesseract "Needed for scanned papers: brew install tesseract"
 command -v soffice >/dev/null || [ -x /Applications/LibreOffice.app/Contents/MacOS/soffice ] || { echo "Missing: LibreOffice (needed for PPT and DOC files): brew install --cask libreoffice"; MISSING=1; }
 PY=$(command -v python3.13 || command -v python3.12 || command -v python3.11 || true); [ -n "$PY" ] || { echo "Missing: Python 3.11 or newer: brew install python@3.12"; MISSING=1; }

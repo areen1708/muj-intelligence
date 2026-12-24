@@ -12,6 +12,14 @@ On a Mac with [Homebrew](https://brew.sh), one command installs what is missing,
 ./start.sh
 ```
 
+To start with the Semester 4 course material already in the app, use this instead. It collects the files, imports them and checks the counts:
+
+```bash
+./start.sh --materials
+```
+
+The files come from the release `course-materials-v1` of this repository. While that release is a draft, only people with write access can see it, so run `gh auth login` once. Files you already have can go into a folder named `course-materials` instead. What is expected is listed in `infrastructure/course-materials.json`. Running it again skips what is already there.
+
 It also works on Debian/Ubuntu once the packages it names are installed. Then sign in and add your material:
 
 - **Many files:** Admin, Import. Upload one ZIP (up to 80 MB and 500 files) with a folder per subject, such as `DAA/PYQ`, `DAA/Lectures`, `OS/PYQ`, `CN/Assignments`.

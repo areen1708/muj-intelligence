@@ -45,6 +45,11 @@ it.each([
   ["CSC2201/PYQs", "OS_PYQs_ref._list_For_MTE-2026.pdf", { category: "FACULTY_NOTES" }],
   ["CSC2201/Course PPTs", "ch8 (Memory Management).ppt", { courseCode: "CSC2201", category: "LECTURE_PPT" }],
   ["CSC2201/Question Bank", "Os_question.docx", { courseCode: "CSC2201", category: "TUTORIAL" }],
+  ["CSC2201/Theory/Q_bank", "Problems_on_Deadlock.pdf", { category: "TUTORIAL" }],
+  ["CSC2201/Theory/Process Scheduling", "PRACTICE PROBLEMS ON CPU SCHEDULING.pdf", { category: "TUTORIAL" }],
+  ["CSC2203", "Data Communication and Networks Set 2 - DS2204 (Data Science).pdf", { courseCode: "CSC2203", category: "PYQ" }],
+  ["CSC2202", "DAA (undated) - CS3102.pdf", { courseCode: "CSC2202", category: "PYQ" }],
+  ["CSC2202/Lectures", "Sorting_Codes.txt", { courseCode: "CSC2202", category: "LECTURE_PDF" }],
   ["", "Chapter 2 what ai can do on cn os.pdf", { courseCode: undefined }],
 ])("subject names in %s/%s", (d, f, m) => { expect(metaOf(d, f)).toMatchObject(m); });
 describe("tutor prompt and citations", () => {

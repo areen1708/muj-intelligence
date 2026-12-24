@@ -6,7 +6,7 @@ import re
 STOPWORDS = set("a an the of in on for to and or with by is are be as at its it this that from into using use used how what which any each show explain describe "
                 "discuss define state write give find calculate compute determine derive compare differentiate between suitable example examples neat diagram help "
                 "following various different types type all steps step".split())
-SPELL = {"organization": "organisation", "organized": "organised", "lookahead": "look ahead", "centre": "center", "analyze": "analyse", "makeup": "make up", "i/o": "io"}
+SPELL = {"organization": "organisation", "organized": "organised", "lookahead": "look ahead", "centre": "center", "analyze": "analyse", "makeup": "make up", "coloring": "colouring", "color": "colour", "i/o": "io"}
 WORD = re.compile(r"[a-z0-9]+")
 KEEP_S = {"bus", "address", "access", "process", "virus", "basis", "analysis", "class", "less", "loss", "miss", "classless", "stress", "status", "axis", "synopsis", "hypothesis", "bias", "gas", "booth"}
 

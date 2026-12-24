@@ -12,7 +12,7 @@
     "note": "Course list and credits: Scheme 2025-26. Course codes and topics: B.Tech Syllabus 2025 Onwards, pages 16-20. previousCodes: Semester 4 of the 2023 scheme, matched by course title. Module grouping follows the headings in the syllabus; module numbers are only their order, because MUJ does not print numbers."
   },
   "subjects": [
-    { "code": "CSC2201", "name": "Operating Systems", "kind": "THEORY", "ltp": "3-1-0", "credits": 4, "confirmed": true, "previousCodes": ["CSE2202"], "modules": [
+    { "code": "CSC2201", "name": "Operating Systems", "kind": "THEORY", "ltp": "3-1-0", "credits": 4, "confirmed": true, "previousCodes": ["CSE2202", "CS2201"], "modules": [
       ["Introduction", "Definition of operating systems; Single and multi-processor systems; Operating system services; System commands and system calls; Interrupt; System boot; Operating system structure; Types of operating systems"],
       ["Process and Thread", "Process concept; Inter-process communication (IPC): UNIX pipes; Multithreading: Multithreaded models, Programs using PThread; Process scheduling concepts: Scheduling criteria, Scheduling algorithms"],
       ["Synchronization", "Critical section problem; Peterson solution; Synchronization hardware; Semaphores; Monitors; Classical problems of synchronization; Deadlock: Methods for handling deadlock"],
@@ -20,7 +20,7 @@
       ["File System Interface and Implementation", "File concept; Access methods; Directory and disk structure; File system mounting; File system structure and implementation; Allocation methods; Free space management; Disk scheduling algorithms; Disk management; Swap space management"],
       ["Case Studies", "Linux; Android"]
     ] },
-    { "code": "CSC2202", "name": "Design and Analysis of Algorithms", "kind": "THEORY", "ltp": "3-1-0", "credits": 4, "confirmed": true, "previousCodes": ["CSE2201"], "modules": [
+    { "code": "CSC2202", "name": "Design and Analysis of Algorithms", "kind": "THEORY", "ltp": "3-1-0", "credits": 4, "confirmed": true, "previousCodes": ["CSE2201", "CS3102"], "modules": [
       ["Greedy Strategy", "Introduction to greedy strategy; Knapsack problem; Job sequencing with deadlines; Huffman coding; Union and find operation; Minimum cost spanning tree algorithms: Prim's algorithm, Kruskal's algorithm; Optimal merge patterns; Dijkstra's algorithm"],
       ["Dynamic Programming", "Introduction to dynamic programming; Bellman and Ford algorithm; Floyd-Warshall's algorithm; Optimal binary search trees; 0/1 knapsack problem; Travelling salesman problem; Longest common subsequence; Matrix chain multiplication; Edit distance"],
       ["Backtracking", "Introduction to backtracking; N-Queens problem; Graph colouring; Hamiltonian cycles"],
@@ -28,7 +28,7 @@
       ["String Matching", "Naive string matching; Rabin Karp algorithm; Knuth-Morris-Pratt algorithm"],
       ["Complexity Classes", "P, NP, NP complete and NP-hard problems; Cook's theorem; Polynomial time reductions; Satisfiability; Randomized, probabilistic and approximation algorithms"]
     ] },
-    { "code": "CSC2203", "name": "Computer Networks", "kind": "THEORY", "ltp": "3-1-0", "credits": 4, "confirmed": true, "previousCodes": [], "modules": [
+    { "code": "CSC2203", "name": "Computer Networks", "kind": "THEORY", "ltp": "3-1-0", "credits": 4, "confirmed": true, "previousCodes": ["CSE3101", "CS3104"], "modules": [
       ["Introduction to Computer Networking Concepts", "Layered architectures; OSI reference model; TCP/IP protocol suite"],
       ["Physical Layer", "Basics of communications; Physical topology; Physical media: Copper cables, Optical fiber, Wireless media"],
       ["Data Link Layer", "Framing; Error control; Automatic Repeat Request (ARQ): Stop-and-Wait, Go-back-N, Selective Repeat; Media access protocol"],

@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 from collections import Counter
 
+from . import grid
+
 COURSE = re.compile(r"\b([A-Z]{2,4})\s?-?\s?(\d{4})\b")
 OR = re.compile(r"^\W*(OR|or)\W*$")
 SECTION = re.compile(r"^\W*(SECTION|PART|GROUP)\s*[-–:]?\s*([A-E]|I{1,3}|IV|\d)\b", re.I)
@@ -203,7 +205,7 @@ LETTERED = re.compile(r"^\W{0,2}([a-h])\s*[).]\s*", re.I)
 
 def _expr(t: str) -> float | None:
     """Marks as printed: 2, [3], 2+4=6, 4+4+2= 10, 20 (8+12), 2*3=6."""
-    t = re.sub(r"(?<=\d)\s*[xX×]\s*(?=\d)", "*", re.sub(r"\s+", "", t)).strip("[](){}|.,;:_'‘’\"“”")
+    t = re.sub(r"(?<=\d)\s*[xX×]\s*(?=\d)", "*", re.sub(r"\s+", "", re.sub(r"\bmarks?\b", "", t, flags=re.I))).strip("[](){}|.,;:_'‘’\"“”")
     if m := re.search(r"=(\d{1,2}(?:\.5)?)$", t):
         v = float(m.group(1))
     elif m := re.match(r"^(\d{1,2})[\[(][\d+*]+$", t):
@@ -300,9 +302,12 @@ def _margin_paper(pages) -> dict | None:
 
 
 def _table_paper(pages) -> dict | None:
-    if any(r.get("margin") for p in pages for r in p.get("grid") or []):
-        return _margin_paper(pages)
-    """Questions from the ruled rows of a paper, or None when the paper is not printed as such a table."""
+    """Questions from the table rows of a paper, or None when the paper is not printed as such a table."""
+    if not any(p.get("grid") for p in pages) or any(r.get("margin") for p in pages for r in p.get("grid") or []):
+        if bare := grid.columns(pages):
+            pages = [dict(p, grid=g) for p, g in zip(pages, bare)]
+        elif any(p.get("grid") for p in pages):
+            return _margin_paper(pages)
     if sum(bool(p.get("grid")) for p in pages) * 2 < len(pages):
         return None
     qs, sections, last, prefix, section, started = [], [], 0, "", None, False
@@ -370,8 +375,21 @@ def _table_paper(pages) -> dict | None:
                 blank = grp
         for q in blank if fill else []:
             q["marks"] = [(fill, 0, 1)]
+    inline = {id(q): sum(float(x) for x in re.findall(r"[\[(]\s*(\d{1,2})\s*marks?\s*[\])]", " ".join(l["text"] for l in q["lines"]), re.I)) for q in qs}
+    if sum(v > 0 for v in inline.values()) * 2 > len(qs):  # "(2 marks)" at the end of each question; the column then only holds section totals
+        for q in qs:
+            if inline[id(q)]:
+                q["marks"] = [(inline[id(q)], 0, 1)]
     front = re.split(r"\bSECTION\b", pages[0]["text"])[0] if pages else ""
     meta, warnings = metadata("\n".join(head) + "\n" + front)
+    if meta["maxMarks"] and sum(m[0] for q in qs for m in q["marks"]) == meta["maxMarks"]:
+        for name in {q["section"] for q in qs}:  # "10" printed once beside five short questions is the mark of the whole section
+            grp = [q for q in qs if q["section"] == name]
+            has = [q for q in grp if q["marks"]]
+            each_one = sum(m[0] for m in has[0]["marks"]) / len(grp) if len(has) == 1 and len(grp) > 2 else 0
+            if each_one and each_one % 1 == 0:
+                for q in grp:
+                    q["marks"] = [(each_one, 0, 1)]
     if any(p["ocr"] for p in pages) and meta["maxMarks"]:
         warnings += _repair_marks(qs, meta["maxMarks"])
     units, rules, gid = [], {}, 0
@@ -445,9 +463,29 @@ def _lettered(base, q) -> list[dict]:
 
 
 # ───────────── state machine ─────────────
+def _one_paper(pages) -> list[dict]:
+    """Some files hold two papers one after the other: stop where a page prints a second examination heading."""
+    head = lambda p: bool(re.search(r"max\w*\W{0,3}marks", t := p["text"][:900], re.I) and re.search(r"\b(term|make\W?up|semester)\b.{0,30}\bexam", t, re.I | re.S))
+    if pages and head(pages[0]):
+        for i, p in enumerate(pages[1:], 1):
+            if head(p):
+                return pages[:i]
+    return pages
+
+
 def parse_questions(pages: list[dict], source: str = "EXAM") -> dict:
+    r = _parse(pages, source)
+    return dict(r, obtained=obtainable(r["questions"], r["choiceRules"]))
+
+
+def _parse(pages: list[dict], source: str) -> dict:
+    if source == "EXAM" and len(first := _one_paper(pages)) < len(pages):
+        r = _parse(first, source)
+        r["warnings"].append(f"A second paper starts on page {pages[len(first)]['number']} of this file; only the first one was read. Upload the second as its own file")
+        return r
     if source == "EXAM" and (t := _table_paper(pages)):
         conf = {p["number"]: p["confidence"] for p in pages}
+        _solved(t["units"])
         qs = [_finish(u, i, conf, source) for i, u in enumerate(t["units"])]
         return dict(meta=t["meta"], questions=qs, choiceRules=t["rules"], sections=t["sections"], warnings=t["warnings"] + _check_totals(qs, t["rules"], t["meta"]["maxMarks"]))
     lines, table = reading_lines(pages)
@@ -613,6 +651,8 @@ def parse_questions(pages: list[dict], source: str = "EXAM") -> dict:
             rules.pop("paper")
         else:
             for u in units: u["group"], u["option"] = "paper", u["number"]
+    if source == "EXAM":
+        _solved(units)
     qs = [_finish(u, i, page_conf, source) for i, u in enumerate(units)]
     if source == "EXAM":
         warnings += _check_totals(qs, rules, meta["maxMarks"])
@@ -640,6 +680,20 @@ def _merge_unmarked_subparts(units, source):
     return out
 
 
+ANSWER = re.compile(r"\s(?:Solution|Soln?|Answer|Ans)\s*[:.]\s*(?:Question / Solution\s*)?")
+COLUMN_HEAD = re.compile(r"\s*(?:Question\s*/\s*Solution|SECTION\W{0,4}[A-E]\b[^.]{0,40}$)")
+
+
+def _solved(units) -> None:
+    """A paper with worked answers prints each answer under its question. Keep them apart: `text` stays the question."""
+    if sum(bool(ANSWER.search(u["text"])) for u in units) < max(3, .4 * len(units)):
+        return
+    for u in units:
+        if (m := ANSWER.search(u["text"])) and m.start() > 8:
+            u["solution"] = COLUMN_HEAD.sub("", u["text"][m.end():]).strip() or None
+            u["text"] = COLUMN_HEAD.sub("", u["text"][:m.start()]).strip()
+
+
 def _finish(u, i, page_conf, source):
     text = re.sub(r"\s+", " ", u["text"]).strip()
     typ, isnum = classify(text)
@@ -657,7 +711,7 @@ def _finish(u, i, page_conf, source):
     return dict(order=i, section=u["section"], number=u["number"], sub=u["sub"], label=label, context=u["context"], text=text, marks=u["marks"], type=typ,
                 isNumerical=isnum, bloom=printed or bloom_from_verb(text), bloomPrinted=bool(printed), courseOutcome=u["co"], choiceGroup=u["group"],
                 choiceOption=u["option"], page=u["page"], regions=[dict(page=k[0], rect=[round(v, 5) for v in r]) for k, r in regions.items()],
-                confidence=round(max(.05, conf), 3))
+                confidence=round(max(.05, conf), 3), **({"solution": u["solution"]} if u.get("solution") else {}))
 
 
 def obtainable(qs, rules) -> float:

@@ -13,7 +13,7 @@ import { storage } from "../lib/storage.ts";
 import { enqueue } from "./jobs.ts";
 
 const run = promisify(execFile);
-export const MIME: Record<string, string> = { pdf: "application/pdf", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", ppt: "application/vnd.ms-powerpoint", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", doc: "application/msword", png: "image/png", jpg: "image/jpeg" };
+export const MIME: Record<string, string> = { pdf: "application/pdf", txt: "text/plain; charset=utf-8", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", ppt: "application/vnd.ms-powerpoint", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", doc: "application/msword", png: "image/png", jpg: "image/jpeg" };
 
 /** Decide the type from file content; the extension only disambiguates containers (docx vs pptx). */
 export function sniff(b: Buffer, filename: string): string {
@@ -27,7 +27,8 @@ export function sniff(b: Buffer, filename: string): string {
     if (ext === "zip") return "zip";
   }
   if (b.subarray(0, 4).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0])) && (ext === "ppt" || ext === "doc")) return ext;
-  throw new HttpError(422, "UNSUPPORTED_FILE", `"${filename}" is not a supported document. Use PDF, PPT, PPTX, DOC, DOCX, PNG or JPG.`);
+  if (ext === "txt" && !b.includes(0)) { try { new TextDecoder("utf-8", { fatal: true }).decode(b); return "txt"; } catch { /* not text */ } }
+  throw new HttpError(422, "UNSUPPORTED_FILE", `"${filename}" is not a supported document. Use PDF, PPT, PPTX, DOC, DOCX, PNG, JPG or TXT.`);
 }
 
 async function scan(data: Buffer) {

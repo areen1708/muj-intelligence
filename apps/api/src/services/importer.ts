@@ -27,14 +27,16 @@ export function metaOf(dir: string, base: string): ImportItem["meta"] {
   const d = guessMeta(dir), n = guessMeta(base), own = subjectName(base), lab = own && LABS.includes(own) ? own : undefined;
   const folders = dir.split(/[\\/]/).reverse().map((f) => guessMeta(f).courseCode ?? subjectName(f));
   const codes = [...new Set([n.courseCode, lab, ...folders, own].filter((c): c is string => !!c))];
-  return { ...d, ...Object.fromEntries(Object.entries(n).filter(([, v]) => v !== undefined)), courseCode: codes[0], otherCodes: codes.slice(1) };
+  const found = { ...d, ...Object.fromEntries(Object.entries(n).filter(([, v]) => v !== undefined)) };
+  if (!found.category && /\b(theory|course (material|content)s?)\b/i.test(dir.replace(/_/g, " "))) found.category = "LECTURE_PDF";
+  return { ...found, courseCode: codes[0], otherCodes: codes.slice(1) };
 }
 export function guessMeta(name: string): ImportItem["meta"] {
   const s = name.replace(/[_\-.]+/g, " ");
   const code = s.match(/\b(?!(?:ETE|MTE|PYQ|EXAM|TERM|YEAR|UNIT|SEM|LAB|JAN|FEB|MAR|APR|MAY|JUNE?|JULY?|AUG|SEP|OCT|NOV|DEC)\s?\d)([A-Z]{3})\s?(\d{4})\b/i); // MUJ codes are three letters and four digits; ETE_2023 is an exam
-  const cat: [RegExp, ResourceCategory][] = [[/\bref(erence)?\b.*\blist\b/i, "FACULTY_NOTES"], [/hand ?out|syllabus/i, "HANDOUT"], [/solution|\bsolns?\b|scheme|answer key/i, "SOLUTION"], [/\b(mte|ete|mid ?(term|sem)|end ?(term|sem)|make ?up|pyqs?|question papers?|(previous|past) (year )?(question )?papers?|summer)\b/i, "PYQ"], [/assign?ment/i, "ASSIGNMENT"], [/tutorial|question bank/i, "TUTORIAL"], [/\blab\b/i, "LAB_MANUAL"], [/formula/i, "FORMULA_SHEET"], [/lecture|\blec\b|slides|\bppts?\b|\bunit\b|\bmodule\b|\bchapter\b/i, /\.pptx?$/i.test(name) ? "LECTURE_PPT" : "LECTURE_PDF"], [/notes/i, "FACULTY_NOTES"], [/^introduction\b/i, "LECTURE_PDF"],
+  const cat: [RegExp, ResourceCategory][] = [[/\bref(erence)?\b.*\blist\b/i, "FACULTY_NOTES"], [/hand ?out|syllabus/i, "HANDOUT"], [/solution|\bsolns?\b|scheme|answer key/i, "SOLUTION"], [/\b(mte|ete|mid ?(term|sem)|end ?(term|sem)|make ?up|pyqs?|question papers?|(previous|past) (year )?(question )?papers?|summer)\b/i, "PYQ"], [/assign?ment/i, "ASSIGNMENT"], [/tutorial|question bank|\bq ?bank\b|practi[cs]e|\bquestions\b|^problems? on\b/i, "TUTORIAL"], [/\blab\b/i, "LAB_MANUAL"], [/formula/i, "FORMULA_SHEET"], [/lecture|\blec\b|slides|\bppts?\b|\bunit\b|\bmodule\b|\bchapter\b/i, /\.pptx?$/i.test(name) ? "LECTURE_PPT" : "LECTURE_PDF"], [/notes/i, "FACULTY_NOTES"], [/^introduction\b/i, "LECTURE_PDF"],
     // "OS May 2025 - CSE2202", "OS 2026 Set 1 - ..."
-    [/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* 20\d\d\b|\b20\d\d set\b|\b20\d\d\b.*\b[A-Z]{2,3} ?\d{4}\b/i, "PYQ"]];
+    [/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* 20\d\d\b|\b20\d\d set\b|\b20\d\d\b.*\b[A-Z]{2,3} ?\d{4}\b|\bset ?([1-4]|[A-D])\b.*\b[A-Z]{2,3} ?\d{4}\b|\bundated\b/i, "PYQ"]];
   const ex: [RegExp, ExamType][] = [[/make ?up/i, "MAKEUP"], [/summer/i, "SUMMER"], [/\bmte\b|mid ?(term|sem)/i, "MTE"], [/\bete\b|end ?(term|sem)/i, "ETE"]];
   const my = s.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* (20\d\d)\b/i), start = my && Number(my[2]) - (/jan|feb|mar|apr|may|jun/i.test(my[1]) ? 1 : 0); // sessions start in July
   const y = name.match(/(20\d\d)\s*[-–_]\s*(?:20)?(\d\d)(?!\d)/);

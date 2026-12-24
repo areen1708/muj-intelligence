@@ -11,7 +11,10 @@ dc() { docker compose -p muj-check -f docker-compose.yml -f docker-compose.prod.
 trap 'c=$?; [ $c = 0 ] || dc logs --tail 60; dc down -v >/dev/null 2>&1 || true; rm -f .env; rm -rf "$T" 2>/dev/null || true; exit $c' EXIT
 wait_up() { for _ in $(seq 60); do curl -fsS --cacert "$T/ca.crt" "https://$DOMAIN/api/health" 2>/dev/null | grep -q '"ok":true' && return; sleep 2; done; echo "The app did not answer"; return 1; }
 
-dc up -d --wait ${CHECK_BUILD---build}
+# On shared CI machines something else holds port 80 or 443 now and then: say what it is and give it up to two minutes.
+held() { ss -Hltn '( sport = :80 or sport = :443 )' | grep -q .; }
+for i in $(seq 24); do held || break; [ "$i" = 1 ] && { echo "Port 80 or 443 is in use, waiting:"; { sudo -n ss -ltnp 2>/dev/null || ss -ltnp; } | grep -E ':(80|443) ' || true; }; sleep 5; done
+dc up -d --wait ${CHECK_BUILD---build} || { echo "Trying once more"; { sudo -n ss -tanp 2>/dev/null || ss -tanp; } | grep -E ':(80|443) ' | head -8 || true; sleep 20; dc up -d --wait; }
 for _ in $(seq 30); do dc cp proxy:/data/caddy/pki/authorities/local/root.crt "$T/ca.crt" >/dev/null 2>&1 && break; sleep 1; done
 wait_up; CHECK_URL="https://$DOMAIN" NODE_EXTRA_CA_CERTS="$T/ca.crt" node tests/deploy/check.mjs
 

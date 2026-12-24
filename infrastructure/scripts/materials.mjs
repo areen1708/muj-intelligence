@@ -64,7 +64,11 @@ async function load() {
   if (/^http:/.test(BASE) && !/^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(BASE)) throw new Stop("MATERIALS_URL has to start with https://, otherwise the password would be sent readable.");
   let cookie = "";
   const call = async (method, url, body) => {
-    const r = await fetch(API + url, { method, headers: { cookie, ...(body && !(body instanceof FormData) ? { "content-type": "application/json" } : {}) }, body: body && !(body instanceof FormData) ? JSON.stringify(body) : body });
+    let r; for (let i = 1; ; i++) { // reading may be repeated, so a short network fault does not end a long import
+      try { r = await fetch(API + url, { method, headers: { cookie, ...(body && !(body instanceof FormData) ? { "content-type": "application/json" } : {}) }, body: body && !(body instanceof FormData) ? JSON.stringify(body) : body }); if (method !== "GET" || ![502, 503, 504].includes(r.status) || i > 20) break; }
+      catch (e) { if (method !== "GET" || i > 20) throw new Stop(`${BASE} cannot be reached: ${e.cause?.code ?? e.message}. It is safe to run this again.`); }
+      await sleep(3000);
+    }
     const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Stop(`${method} ${url}: ${j.error?.message ?? r.status}`), { status: r.status });
     if (url === "/auth/login") cookie = r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
     return j.data;
